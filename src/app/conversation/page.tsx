@@ -1,0 +1,622 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  Archive,
+  ArrowUpRight,
+  Edit3,
+  HelpCircle,
+  Loader2,
+  Paperclip,
+  Plus,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import { AppShell } from "@/components/AppShell";
+import { StatusBadge } from "@/components/StatusBadge";
+import { apiRequest } from "@/lib/api";
+import { useWorkspace } from "@/lib/workspaceContext";
+
+interface ConversationSummary {
+  id: string;
+  title: string;
+  brandId: string;
+  updatedAt: string;
+  messages?: Array<{ content: string }>;
+}
+
+interface MessageItem {
+  id: string;
+  role: "USER" | "AGENCY_MANAGER" | "SYSTEM";
+  content: string;
+  intent?: string;
+  riskClass?: string;
+  structuredPayload?: any;
+  attachmentIds?: string[];
+  createdAt: string;
+}
+
+interface WorkflowSummary {
+  id: string;
+  title: string;
+  status: string;
+  progressPct: number;
+  currentStep?: string;
+  tasks: Array<{ id: string; assignedCapability: string; status: string; objective: string }>;
+}
+
+const STARTER_PROMPTS = [
+  "Create a marketing strategy focused on organic growth and qualified leads",
+  "Plan a 4-week product launch campaign across LinkedIn and Instagram",
+  "Draft multi-platform posts announcing our flagship offer for LinkedIn, Instagram, and X",
+  "Simulate a $2,500 ad budget over 30 days across Meta, Google, and LinkedIn Ads",
+];
+
+export default function ConversationPage() {
+  const { activeBrand, refreshWorkspace } = useWorkspace();
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<MessageItem[]>([]);
+  const [workflows, setWorkflows] = useState<WorkflowSummary[]>([]);
+  const [inputText, setInputText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [attachmentIds, setAttachmentIds] = useState<string[]>([]);
+  const [attachmentNames, setAttachmentNames] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const loadConversations = useCallback(async () => {
+    if (!activeBrand) return;
+    try {
+      const res = await apiRequest<{ conversations: ConversationSummary[] }>(
+        `/conversations?brandId=${activeBrand.id}`
+      );
+      setConversations(res.conversations || []);
+      const urlCid = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("conversationId") : null;
+      if (res.conversations.length > 0) {
+        setActiveConvId((prev) => {
+          if (urlCid && res.conversations.some((c) => c.id === urlCid)) return urlCid;
+          return res.conversations.some((c) => c.id === prev) ? prev : res.conversations[0].id;
+        });
+      } else {
+        setActiveConvId(null);
+        setMessages([]);
+        setWorkflows([]);
+      }
+    } catch (err: any) {
+      setError(err?.message || "Failed to load conversations.");
+    }
+  }, [activeBrand]);
+
+  const loadMessages = useCallback(async (convId: string) => {
+    try {
+      const res = await apiRequest<{
+        conversation: { workflows?: WorkflowSummary[] };
+        messages: MessageItem[];
+      }>(`/conversations/${convId}/messages`);
+      setMessages(res.messages || []);
+      setWorkflows(res.conversation?.workflows || []);
+    } catch (err: any) {
+      setError(err?.message || "Failed to load conversation messages.");
+    }
+  }, []);
+
+  useEffect(() => {
+    setActiveConvId(null);
+    loadConversations();
+  }, [activeBrand?.id, loadConversations]);
+
+  useEffect(() => {
+    if (activeConvId) {
+      loadMessages(activeConvId);
+    }
+  }, [activeConvId, loadMessages]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length]);
+
+  // Poll active running workflow updates every 2.5s until done
+  const activeRunningWorkflow = workflows.find((w) =>
+    ["CREATED", "READY", "RUNNING"].includes(w.status)
+  );
+
+  useEffect(() => {
+    if (!activeRunningWorkflow || !activeConvId) return;
+    const timer = setInterval(() => {
+      loadMessages(activeConvId);
+      refreshWorkspace();
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [activeRunningWorkflow?.id, activeRunningWorkflow?.status, activeConvId, loadMessages, refreshWorkspace]);
+
+  async function handleNewConversation() {
+    if (!activeBrand) return;
+    setError("");
+    try {
+      const res = await apiRequest<{ conversation: ConversationSummary }>("/conversations", {
+        method: "POST",
+        body: { brandId: activeBrand.id, title: `${activeBrand.name} Session` },
+      });
+      await loadConversations();
+      setActiveConvId(res.conversation.id);
+    } catch (err: any) {
+      setError(err?.message || "Could not create conversation.");
+    }
+  }
+
+  async function renameConversation(conv: ConversationSummary) {
+    const nextTitle = typeof window !== "undefined" ? window.prompt("Rename conversation:", conv.title) : null;
+    if (!nextTitle || !nextTitle.trim()) return;
+    try {
+      await apiRequest(`/conversations/${conv.id}`, { method: "PATCH", body: { title: nextTitle.trim() } });
+      await loadConversations();
+    } catch (err: any) {
+      setError(err?.message || "Could not rename conversation.");
+    }
+  }
+
+  async function archiveConversation(convId: string) {
+    try {
+      await apiRequest(`/conversations/${convId}`, { method: "PATCH", body: { status: "ARCHIVED" } });
+      await loadConversations();
+    } catch (err: any) {
+      setError(err?.message || "Could not archive conversation.");
+    }
+  }
+
+  async function deleteConversation(convId: string) {
+    try {
+      await apiRequest(`/conversations/${convId}`, { method: "DELETE" });
+      await loadConversations();
+    } catch (err: any) {
+      setError(err?.message || "Could not delete conversation.");
+    }
+  }
+
+  async function sendMessage(textToSend?: string, skipClarification = false) {
+    if (!activeBrand) return;
+    const message = (textToSend ?? inputText).trim();
+    if (!message) return;
+
+    setSending(true);
+    setError("");
+    try {
+      let convId = activeConvId;
+      if (!convId) {
+        const created = await apiRequest<{ conversation: ConversationSummary }>("/conversations", {
+          method: "POST",
+          body: { brandId: activeBrand.id, title: message.slice(0, 50) },
+        });
+        convId = created.conversation.id;
+        setActiveConvId(convId);
+      }
+
+      await apiRequest(`/conversations/${convId}/messages`, {
+        method: "POST",
+        body: {
+          message,
+          attachment_ids: attachmentIds,
+          skip_clarification: skipClarification,
+        },
+      });
+
+      if (!textToSend) setInputText("");
+      setAttachmentIds([]);
+      setAttachmentNames([]);
+      await loadMessages(convId);
+      await loadConversations();
+      await refreshWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to send message.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function handleAttachmentUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !activeBrand) return;
+    setUploading(true);
+    setError("");
+    try {
+      let convId = activeConvId;
+      if (!convId) {
+        const created = await apiRequest<{ conversation: ConversationSummary }>("/conversations", {
+          method: "POST",
+          body: { brandId: activeBrand.id, title: `${activeBrand.name} Thread` },
+        });
+        convId = created.conversation.id;
+        setActiveConvId(convId);
+      }
+
+      const form = new FormData();
+      form.append("file", file);
+      const res = await apiRequest<{ attachment: { id: string } }>(
+        `/conversations/${convId}/attachments`,
+        { method: "POST", body: form, isFormData: true }
+      );
+      setAttachmentIds((prev) => [...prev, res.attachment.id]);
+      setAttachmentNames((prev) => [...prev, file.name]);
+    } catch (err: any) {
+      setError(err?.message || "Attachment upload failed.");
+    } finally {
+      setUploading(false);
+      e.target.value = "";
+    }
+  }
+
+  return (
+    <AppShell
+      title="Agency Conversation"
+      subtitle="Talk to your Agency Manager in plain language. Specialist agents execute research, strategy, campaigns, and content behind the scenes."
+      actions={
+        <button
+          onClick={handleNewConversation}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-colors cursor-pointer"
+        >
+          <Plus className="h-4 w-4" />
+          New Conversation
+        </button>
+      }
+    >
+      {error && (
+        <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700">
+          {error}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Conversation History Rail */}
+        <div className="lg:col-span-3 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+          <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              {activeBrand?.name} Threads
+            </span>
+            <span className="text-xs text-slate-400">{conversations.length}</span>
+          </div>
+          <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
+            {conversations.length === 0 ? (
+              <div className="p-5 text-xs text-slate-500 text-center">
+                No conversations yet for this brand. Start a conversation to launch your AI agency.
+              </div>
+            ) : (
+              conversations.map((conv) => (
+                <div
+                  key={conv.id}
+                  onClick={() => setActiveConvId(conv.id)}
+                  className={`w-full text-left px-4 py-3 transition-colors cursor-pointer group ${
+                    activeConvId === conv.id
+                      ? "bg-indigo-50/70 border-l-2 border-indigo-600"
+                      : "hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="text-sm font-semibold text-slate-900 truncate">{conv.title}</div>
+                    <div className="flex items-center gap-1 opacity-70 group-hover:opacity-100 shrink-0" onClick={(e) => e.stopPropagation()}>
+                      <button onClick={() => renameConversation(conv)} title="Rename" className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer">
+                        <Edit3 className="h-3 w-3" />
+                      </button>
+                      <button onClick={() => archiveConversation(conv.id)} title="Archive" className="p-0.5 text-slate-400 hover:text-amber-700 cursor-pointer">
+                        <Archive className="h-3 w-3" />
+                      </button>
+                      <button onClick={() => deleteConversation(conv.id)} title="Delete" className="p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer">
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="text-xs text-slate-500 truncate mt-0.5">
+                    {conv.messages?.[0]?.content || "Empty thread"}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        {/* Main Chat Workspace */}
+        <div className="lg:col-span-9 bg-white border border-slate-200 rounded-2xl shadow-xs flex flex-col min-h-[640px] max-h-[760px]">
+          {/* Live Workflow Status Strip */}
+          {workflows.length > 0 && (
+            <div className="px-5 py-3 border-b border-slate-200 bg-slate-50/90 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                {activeRunningWorkflow ? (
+                  <Loader2 className="h-4 w-4 text-indigo-600 animate-spin shrink-0" />
+                ) : (
+                  <Sparkles className="h-4 w-4 text-indigo-600 shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-900 truncate">
+                    {workflows[0].title}
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate">
+                    {workflows[0].currentStep || "Ready"}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="w-28 bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                  <div
+                    className="bg-indigo-600 h-1.5 rounded-full transition-all"
+                    style={{ width: `${workflows[0].progressPct}%` }}
+                  />
+                </div>
+                <StatusBadge status={workflows[0].status} />
+                <Link
+                  href="/activities"
+                  className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-0.5"
+                >
+                  Activities <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </div>
+          )}
+
+          {/* Message Feed */}
+          <div className="flex-1 overflow-y-auto p-5 space-y-4">
+            {messages.length <= 1 && (
+              <div className="bg-indigo-50/50 border border-indigo-100 rounded-xl p-4 mb-2">
+                <div className="text-xs font-semibold text-indigo-900 mb-2">
+                  Quick prompts for {activeBrand?.name}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {STARTER_PROMPTS.map((p) => (
+                    <button
+                      key={p}
+                      onClick={() => sendMessage(p)}
+                      className="text-left text-xs px-3 py-1.5 rounded-lg bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 transition-colors cursor-pointer"
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {messages.map((msg) => {
+              const isUser = msg.role === "USER";
+              const payload = msg.structuredPayload;
+              return (
+                <div
+                  key={msg.id}
+                  className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
+                >
+                  <div
+                    className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                      isUser
+                        ? "bg-indigo-600 text-white"
+                        : "bg-slate-50 border border-slate-200 text-slate-800"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 mb-1 text-[11px] font-semibold opacity-80">
+                      <span>{isUser ? "You" : "Agency Manager"}</span>
+                      {!isUser && msg.intent && (
+                        <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 text-[10px]">
+                          {msg.intent.replace(/_/g, " ")}
+                        </span>
+                      )}
+                    </div>
+                    <div className="whitespace-pre-wrap">{msg.content}</div>
+                    {((msg.attachmentIds && msg.attachmentIds.length > 0) ||
+                      payload?.attachedAssets?.length > 0 ||
+                      payload?.attachedDocuments?.length > 0) && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {(payload?.attachedAssets || []).map((a: any) => (
+                          <span key={a.id} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${isUser ? "bg-indigo-500 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>
+                            <Paperclip className="h-3 w-3" /> {a.originalFilename}
+                          </span>
+                        ))}
+                        {(payload?.attachedDocuments || []).map((d: any) => (
+                          <span key={d.id} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${isUser ? "bg-indigo-500 text-white" : "bg-white border border-slate-200 text-slate-700"}`}>
+                            <Paperclip className="h-3 w-3" /> {d.title}
+                          </span>
+                        ))}
+                        {!payload?.attachedAssets && !payload?.attachedDocuments && msg.attachmentIds?.map((id) => (
+                          <span key={id} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-500 text-white text-[11px]">
+                            <Paperclip className="h-3 w-3" /> Attachment
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Clarification Card (Progressive Discovery) */}
+                    {payload?.type === "CLARIFICATION_CARD" && payload.clarification && (
+                      <div className="mt-3 p-3.5 rounded-xl bg-white border border-amber-200 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+                            <HelpCircle className="h-4 w-4 text-amber-600" />
+                            Focused Clarification
+                          </span>
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                            {payload.clarification.required ? "Required" : "Optional"}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600">
+                          <span className="font-semibold text-slate-700">Why this matters: </span>
+                          {payload.clarification.whyItMatters}
+                        </p>
+                        {Array.isArray(payload.clarification.suggestedOptions) && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {payload.clarification.suggestedOptions.map((opt: string) => (
+                              <button
+                                key={opt}
+                                onClick={() => sendMessage(opt)}
+                                className="text-xs px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-medium cursor-pointer"
+                              >
+                                {opt}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {!payload.clarification.required && (
+                          <button
+                            onClick={() => sendMessage("Proceed with defaults", true)}
+                            className="text-xs font-semibold text-slate-500 hover:text-slate-800 underline cursor-pointer"
+                          >
+                            Skip optional question
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Structured Recommendation Card (v2.0 Section 4.2) */}
+                    {payload?.type === "RECOMMENDATION_CARD" && payload.recommendation && (
+                      <div className="mt-3 p-4 rounded-xl bg-white border border-slate-200 space-y-2.5 text-xs">
+                        <div className="font-bold text-slate-900 text-sm">
+                          Structured Agency Deliverable Summary
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                            <div className="font-semibold text-slate-700 mb-0.5">
+                              Recommendation & Objective
+                            </div>
+                            <p className="text-slate-600">
+                              {payload.recommendation.objectiveRationale}
+                            </p>
+                          </div>
+                          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                            <div className="font-semibold text-slate-700 mb-0.5">
+                              Evidence & Provenance
+                            </div>
+                            <ul className="list-disc list-inside text-slate-600 space-y-0.5">
+                              {(payload.recommendation.evidence || []).map((ev: string, i: number) => (
+                                <li key={i}>{ev}</li>
+                              ))}
+                            </ul>
+                          </div>
+                          <div className="p-2.5 rounded-lg bg-amber-50/50 border border-amber-100">
+                            <div className="font-semibold text-amber-900 mb-0.5">
+                              Assumptions & Expected Outcome
+                            </div>
+                            <p className="text-amber-800">
+                              {(payload.recommendation.assumptions || []).join(" ")} —{" "}
+                              {payload.recommendation.expectedOutcome}
+                            </p>
+                          </div>
+                          <div className="p-2.5 rounded-lg bg-indigo-50/50 border border-indigo-100">
+                            <div className="font-semibold text-indigo-900 mb-0.5">
+                              Decision Required & Next Step
+                            </div>
+                            <p className="text-indigo-800">
+                              {payload.recommendation.decisionRequired} {payload.recommendation.nextStep}
+                            </p>
+                          </div>
+                        </div>
+
+                        {Array.isArray(payload.links) && payload.links.length > 0 && (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {payload.links.map((lnk: any, idx: number) => (
+                              <Link
+                                key={idx}
+                                href={lnk.path}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold transition-colors"
+                              >
+                                {lnk.label}
+                                <ArrowUpRight className="h-3.5 w-3.5" />
+                              </Link>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Workflow Launched quick link */}
+                    {payload?.type === "WORKFLOW_LAUNCHED" && Array.isArray(payload.links) && (
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        {payload.links.map((lnk: any, idx: number) => (
+                          <Link
+                            key={idx}
+                            href={lnk.path}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-indigo-600 hover:bg-indigo-50"
+                          >
+                            {lnk.label} <ArrowUpRight className="h-3.5 w-3.5" />
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            <div ref={bottomRef} />
+          </div>
+
+          {/* Composer */}
+          <div className="border-t border-slate-200 p-4 bg-white rounded-b-2xl">
+            {attachmentNames.length > 0 && (
+              <div className="flex flex-wrap gap-2 mb-2.5">
+                {attachmentNames.map((name, i) => (
+                  <span
+                    key={i}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-medium border border-indigo-200"
+                  >
+                    <Paperclip className="h-3 w-3" /> {name}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendMessage();
+              }}
+              className="flex items-end gap-2.5"
+            >
+              <label
+                className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 cursor-pointer transition-colors shrink-0"
+                title="Attach image or document (PNG, JPG, WebP, PDF, TXT)"
+              >
+                {uploading ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+                ) : (
+                  <Paperclip className="h-4 w-4" />
+                )}
+                <input
+                  type="file"
+                  className="hidden"
+                  accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.md,.csv"
+                  onChange={handleAttachmentUpload}
+                  disabled={uploading}
+                />
+              </label>
+
+              <textarea
+                rows={2}
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    sendMessage();
+                  }
+                }}
+                placeholder={`Ask your Agency Manager about ${activeBrand?.name || "your brand"}...`}
+                className="flex-1 resize-none px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+              />
+
+              <button
+                type="submit"
+                disabled={sending || !inputText.trim()}
+                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 h-[44px]"
+              >
+                {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                Send
+              </button>
+            </form>
+            <div className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-400">
+              <ShieldAlert className="h-3.5 w-3.5" />
+              <span>
+                Switching brands cleanly isolates Brand Brain context. Consequential outputs require your approval.
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </AppShell>
+  );
+}

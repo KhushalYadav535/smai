@@ -1,0 +1,1011 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  Calendar,
+  CheckCircle2,
+  Download,
+  Image as ImageIcon,
+  Loader2,
+  PenTool,
+  Plus,
+  Send,
+  Sparkles,
+  Upload,
+} from "lucide-react";
+import { AppShell } from "@/components/AppShell";
+import { StatusBadge } from "@/components/StatusBadge";
+import { apiRequest, resolveAssetUrl } from "@/lib/api";
+import { useWorkspace } from "@/lib/workspaceContext";
+
+interface CreativeAsset {
+  id: string;
+  originalFilename: string;
+  mimeType: string;
+  width?: number;
+  height?: number;
+  source: string;
+  signedUrl: string;
+  aiMetadata?: {
+    captionSuggestion?: string;
+    altText?: string;
+    tagsSuggestion?: string[];
+    confirmed?: boolean;
+  };
+}
+
+interface ContentVersion {
+  id: string;
+  version: number;
+  coreCopy: string;
+  platformVariants: Array<{
+    platform: string;
+    copy: string;
+    cta: string;
+    hashtags: string[];
+    formatTip?: string;
+  }>;
+  cta?: string;
+  hashtags: string[];
+  creativeBrief?: string;
+  rationale?: string;
+  qualityChecks: Array<{ check: string; status: string; detail: string }>;
+  status: string;
+}
+
+interface ContentItem {
+  id: string;
+  topic: string;
+  objective: string;
+  contentType: string;
+  platforms: string[];
+  status: string;
+  currentVersion: number;
+  scheduledFor?: string | null;
+  campaign?: { id: string; name: string } | null;
+  versions: ContentVersion[];
+  assets: CreativeAsset[];
+}
+
+const CHAR_LIMITS: Record<string, number> = {
+  LINKEDIN: 3000,
+  INSTAGRAM: 2200,
+  FACEBOOK: 63206,
+  X: 280,
+};
+
+export default function ContentStudioPage() {
+  const { activeBrand, refreshWorkspace } = useWorkspace();
+  const [tab, setTab] = useState<"library" | "plans" | "calendar" | "assets">("library");
+  const [items, setItems] = useState<ContentItem[]>([]);
+  const [contentPlans, setContentPlans] = useState<any[]>([]);
+  const [assets, setAssets] = useState<CreativeAsset[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedVer, setSelectedVer] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [generatingPlan, setGeneratingPlan] = useState(false);
+  const [planObjective, setPlanObjective] = useState("");
+  const [planCadence, setPlanCadence] = useState("3");
+  const [uploadingAsset, setUploadingAsset] = useState(false);
+  const [regeneratingVariants, setRegeneratingVariants] = useState(false);
+  const [generatingVisual, setGeneratingVisual] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editCopy, setEditCopy] = useState("");
+  const [editCta, setEditCta] = useState("");
+  const [editSchedule, setEditSchedule] = useState("");
+  const [editVariants, setEditVariants] = useState<any[]>([]);
+  const [exportPreview, setExportPreview] = useState<any>(null);
+  const [banner, setBanner] = useState("");
+  const [error, setError] = useState("");
+
+  const [form, setForm] = useState({
+    topic: "",
+    objective: "",
+    contentType: "SINGLE_IMAGE",
+    platforms: ["LINKEDIN", "INSTAGRAM", "X"],
+    scheduledFor: "",
+    generateWithAi: true,
+    generateVisualCard: true,
+    submitForApproval: true,
+  });
+
+  const loadContent = useCallback(async () => {
+    if (!activeBrand) return;
+    setLoading(true);
+    try {
+      const [contentRes, assetsRes, plansRes] = await Promise.all([
+        apiRequest<{ contentItems: ContentItem[] }>(`/brands/${activeBrand.id}/content`),
+        apiRequest<{ assets: CreativeAsset[] }>(`/brands/${activeBrand.id}/assets`),
+        apiRequest<{ contentPlans: any[] }>(`/brands/${activeBrand.id}/content-plans`),
+      ]);
+      setItems(contentRes.contentItems || []);
+      setAssets(assetsRes.assets || []);
+      setContentPlans(plansRes.contentPlans || []);
+      if (contentRes.contentItems.length > 0) {
+        const target =
+          contentRes.contentItems.find((i) => i.id === selectedId) || contentRes.contentItems[0];
+        setSelectedId(target.id);
+        setSelectedVer(target.currentVersion);
+      } else {
+        setSelectedId(null);
+        setSelectedVer(null);
+      }
+    } catch (err: any) {
+      setError(err?.message || "Failed to load Content Studio.");
+    } finally {
+      setLoading(false);
+    }
+  }, [activeBrand, selectedId]);
+
+  useEffect(() => {
+    setSelectedId(null);
+    loadContent();
+  }, [activeBrand?.id]);
+
+  const activeItem = items.find((i) => i.id === selectedId) || null;
+  const activeVersion =
+    activeItem?.versions.find((v) => v.version === selectedVer) || activeItem?.versions[0] || null;
+
+  async function handleCreateContent(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeBrand) return;
+    setCreating(true);
+    setError("");
+    try {
+      const res = await apiRequest<{ contentItem: ContentItem }>(
+        `/brands/${activeBrand.id}/content`,
+        {
+          method: "POST",
+          body: {
+            ...form,
+            scheduledFor: form.scheduledFor || null,
+          },
+        }
+      );
+      setCreateOpen(false);
+      setForm({ ...form, topic: "", objective: "" });
+      setBanner(`Created "${res.contentItem.topic}" v${res.contentItem.currentVersion}.`);
+      setSelectedId(res.contentItem.id);
+      await loadContent();
+      await refreshWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to generate content.");
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleUploadImage(e: React.ChangeEvent<HTMLInputElement>, attachToItem = false) {
+    const file = e.target.files?.[0];
+    if (!file || !activeBrand) return;
+    setUploadingAsset(true);
+    setError("");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("brandId", activeBrand.id);
+      if (attachToItem && activeItem) {
+        fd.append("contentItemId", activeItem.id);
+      }
+      fd.append("runAiAnalysis", "true");
+
+      await apiRequest("/assets/upload", { method: "POST", body: fd, isFormData: true });
+      setBanner(`Uploaded "${file.name}" with draft AI caption & tag suggestions.`);
+      await loadContent();
+    } catch (err: any) {
+      setError(err?.message || "Image upload failed.");
+    } finally {
+      setUploadingAsset(false);
+      e.target.value = "";
+    }
+  }
+
+  async function confirmAssetMetadata(assetId: string) {
+    try {
+      await apiRequest(`/assets/${assetId}/confirm-metadata`, { method: "POST", body: {} });
+      setBanner("AI asset metadata confirmed.");
+      await loadContent();
+    } catch (err: any) {
+      setError(err?.message || "Failed to confirm metadata.");
+    }
+  }
+
+  async function saveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeItem) return;
+    try {
+      const res = await apiRequest<{ contentItem: ContentItem }>(`/content/${activeItem.id}`, {
+        method: "PATCH",
+        body: {
+          coreCopy: editCopy,
+          cta: editCta,
+          platformVariants: editVariants.length ? editVariants : undefined,
+          scheduledFor: editSchedule || null,
+          expectedVersion: activeItem.currentVersion,
+        },
+      });
+      setEditing(false);
+      setBanner(
+        `Saved version v${res.contentItem.currentVersion} (${res.contentItem.status}). Edited approved content requires fresh approval.`
+      );
+      await loadContent();
+    } catch (err: any) {
+      setError(err?.message || "Update failed.");
+    }
+  }
+
+  async function regenerateVariants() {
+    if (!activeItem) return;
+    setRegeneratingVariants(true);
+    setError("");
+    try {
+      const res = await apiRequest<{ contentItem: ContentItem }>(
+        `/content/${activeItem.id}/generate-variants`,
+        { method: "POST", body: { coreCopy: activeVersion?.coreCopy } }
+      );
+      setBanner(`Regenerated platform variants as v${res.contentItem.currentVersion}.`);
+      await loadContent();
+    } catch (err: any) {
+      setError(err?.message || "Variant regeneration failed.");
+    } finally {
+      setRegeneratingVariants(false);
+    }
+  }
+
+  async function generateVisualConcept() {
+    if (!activeBrand || !activeItem) return;
+    setGeneratingVisual(true);
+    setError("");
+    try {
+      await apiRequest("/assets/generate-concept", {
+        method: "POST",
+        body: {
+          brandId: activeBrand.id,
+          contentItemId: activeItem.id,
+          headline: activeItem.topic,
+          subtext: activeVersion?.cta || activeBrand.positioning || "",
+        },
+      });
+      setBanner("Generated and attached a new AI visual concept card.");
+      await loadContent();
+    } catch (err: any) {
+      setError(err?.message || "Visual concept generation failed.");
+    } finally {
+      setGeneratingVisual(false);
+    }
+  }
+
+  async function createPlan(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeBrand || !planObjective) return;
+    setGeneratingPlan(true);
+    setError("");
+    try {
+      await apiRequest(`/brands/${activeBrand.id}/content-plans`, {
+        method: "POST",
+        body: { objective: planObjective, cadencePerWeek: Number(planCadence || 3) },
+      });
+      setPlanObjective("");
+      setBanner("Content plan created by Content Strategist.");
+      await loadContent();
+    } catch (err: any) {
+      setError(err?.message || "Failed to generate content plan.");
+    } finally {
+      setGeneratingPlan(false);
+    }
+  }
+
+  async function submitApproval() {
+    if (!activeItem) return;
+    try {
+      await apiRequest(`/content/${activeItem.id}/submit`, { method: "POST" });
+      setBanner(`Submitted v${activeItem.currentVersion} for approval.`);
+      await loadContent();
+      await refreshWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Submit failed.");
+    }
+  }
+
+  async function openExportPackage() {
+    if (!activeItem) return;
+    try {
+      const res = await apiRequest<{ exportPackage: any }>(`/content/${activeItem.id}/export`);
+      setExportPreview(res.exportPackage);
+    } catch (err: any) {
+      setError(err?.message || "Export failed.");
+    }
+  }
+
+  function togglePlatform(p: string) {
+    setForm((prev) => ({
+      ...prev,
+      platforms: prev.platforms.includes(p)
+        ? prev.platforms.filter((x) => x !== p)
+        : [...prev.platforms, p],
+    }));
+  }
+
+  return (
+    <AppShell
+      title="Content Studio"
+      subtitle="Generate multi-platform social posts, upload external creatives, manage versions, and prepare ready export packages."
+      actions={
+        <div className="flex gap-2">
+          <button
+            onClick={() => setCreateOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            Create / Generate Post
+          </button>
+        </div>
+      }
+    >
+      {/* Tabs */}
+      <div className="flex flex-wrap items-center gap-2 mb-5 border-b border-slate-200 pb-3">
+        {[
+          { id: "library", label: `Content Library (${items.length})`, icon: PenTool },
+          { id: "plans", label: `Content Plans (${contentPlans.length})`, icon: Sparkles },
+          { id: "calendar", label: "Content Calendar", icon: Calendar },
+          { id: "assets", label: `Creative Assets (${assets.length})`, icon: ImageIcon },
+        ].map((t) => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id as any)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                tab === t.id
+                  ? "bg-indigo-600 text-white"
+                  : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {banner && (
+        <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-800">
+          {banner}
+        </div>
+      )}
+      {error && (
+        <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-500">
+          <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2 text-indigo-600" />
+          Loading Content Studio...
+        </div>
+      ) : tab === "assets" ? (
+        <div className="space-y-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Upload External Creative (PNG, JPG, WebP)</h2>
+              <p className="text-xs text-slate-500">
+                Files undergo signature validation, immutable storage, signed URL access, and optional AI caption suggestions.
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer">
+              {uploadingAsset ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+              Upload Image
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => handleUploadImage(e, false)}
+                disabled={uploadingAsset}
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {assets.map((asset) => (
+              <div
+                key={asset.id}
+                className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col"
+              >
+                <div className="h-44 bg-slate-100 flex items-center justify-center overflow-hidden">
+                  <img
+                    src={resolveAssetUrl(asset.signedUrl)}
+                    alt={asset.originalFilename}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="p-4 space-y-2 text-xs flex-1 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900 truncate">
+                        {asset.originalFilename}
+                      </span>
+                      <StatusBadge status={asset.source} />
+                    </div>
+                    {asset.aiMetadata?.captionSuggestion && (
+                      <div className="mt-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                        <div className="font-semibold text-slate-700 mb-0.5">
+                          AI Suggestion ({asset.aiMetadata.confirmed ? "Confirmed" : "Draft — Unconfirmed"})
+                        </div>
+                        <p className="text-slate-600">{asset.aiMetadata.captionSuggestion}</p>
+                      </div>
+                    )}
+                  </div>
+                  {asset.aiMetadata && !asset.aiMetadata.confirmed && (
+                    <button
+                      onClick={() => confirmAssetMetadata(asset.id)}
+                      className="w-full py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-semibold cursor-pointer"
+                    >
+                      Confirm AI Caption & Tags
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : tab === "plans" ? (
+        <div className="space-y-5">
+          <form onSubmit={createPlan} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+            <h2 className="text-sm font-bold text-slate-900">Generate Editorial Content Plan</h2>
+            <div className="flex flex-col sm:flex-row gap-2 text-xs">
+              <input
+                required
+                value={planObjective}
+                onChange={(e) => setPlanObjective(e.target.value)}
+                placeholder="Objective (e.g., 2-week product education and customer proof series)"
+                className="flex-1 px-3 py-2 rounded-lg border border-slate-300"
+              />
+              <input
+                type="number"
+                min={1}
+                max={21}
+                value={planCadence}
+                onChange={(e) => setPlanCadence(e.target.value)}
+                className="w-28 px-3 py-2 rounded-lg border border-slate-300"
+                title="Posts per week"
+              />
+              <button
+                type="submit"
+                disabled={generatingPlan}
+                className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer"
+              >
+                {generatingPlan ? "Generating..." : "Build Content Plan"}
+              </button>
+            </div>
+          </form>
+
+          {contentPlans.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center text-sm text-slate-500">
+              No content plans created for {activeBrand?.name} yet.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {contentPlans.map((plan) => (
+                <div key={plan.id} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900">{plan.title}</h3>
+                      <p className="text-xs text-slate-500">Cadence: {plan.cadencePerWeek} posts/week • {plan.rationale}</p>
+                    </div>
+                    <StatusBadge status={plan.status} />
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {(plan.calendarItems || []).map((slot: any, idx: number) => (
+                      <div key={idx} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 text-xs flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-bold text-slate-900">{slot.dayLabel} • {slot.platform}</div>
+                          <div className="text-slate-700 mt-0.5">{slot.topic}</div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">Pillar: {slot.pillar} • {slot.contentType}</div>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setForm({
+                              ...form,
+                              topic: slot.topic,
+                              objective: `Execute ${slot.pillar} slot for ${slot.dayLabel}`,
+                              contentType: slot.contentType || "SINGLE_IMAGE",
+                              platforms: [slot.platform || "LINKEDIN"],
+                            });
+                            setCreateOpen(true);
+                          }}
+                          className="px-2.5 py-1 rounded bg-indigo-600 text-white font-semibold shrink-0 cursor-pointer"
+                        >
+                          Draft Post
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : tab === "calendar" ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-6">
+          <h2 className="text-sm font-bold text-slate-900 mb-4">Scheduled & Ready Content Calendar</h2>
+          {items.length === 0 ? (
+            <p className="text-sm text-slate-500">No content items yet.</p>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {items.map((item) => (
+                <div key={item.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-semibold text-slate-900">{item.topic}</div>
+                    <div className="text-xs text-slate-500">
+                      Platforms: {(item.platforms || []).join(", ")} •{" "}
+                      {item.scheduledFor
+                        ? `Target date: ${new Date(item.scheduledFor).toLocaleDateString()}`
+                        : "Unscheduled"}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <StatusBadge status={item.status} />
+                    <button
+                      onClick={() => {
+                        setSelectedId(item.id);
+                        setTab("library");
+                      }}
+                      className="text-xs font-semibold text-indigo-600 hover:underline cursor-pointer"
+                    >
+                      Inspect
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : items.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center">
+          <Sparkles className="h-10 w-10 text-indigo-500 mx-auto mb-3" />
+          <h2 className="text-lg font-bold text-slate-900">Content Studio is ready</h2>
+          <p className="text-sm text-slate-500 max-w-md mx-auto mt-1 mb-5">
+            Turn one idea into tailored posts across LinkedIn, Instagram, Facebook, and X — with
+            version tracking and human approval gates.
+          </p>
+          <button
+            onClick={() => setCreateOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 text-white text-sm font-semibold cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            Generate First Content Batch
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-4 space-y-2.5">
+            {items.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => {
+                  setSelectedId(item.id);
+                  setSelectedVer(item.currentVersion);
+                  setEditing(false);
+                }}
+                className={`w-full text-left p-4 rounded-xl border transition-all cursor-pointer ${
+                  activeItem?.id === item.id
+                    ? "bg-white border-indigo-400 ring-2 ring-indigo-500/10"
+                    : "bg-white border-slate-200 hover:border-slate-300"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="font-semibold text-sm text-slate-900 line-clamp-1">{item.topic}</div>
+                  <StatusBadge status={item.status} />
+                </div>
+                <div className="text-xs text-slate-500 mt-1.5 flex items-center justify-between">
+                  <span>{(item.platforms || []).join(", ")}</span>
+                  <span>v{item.currentVersion}</span>
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {activeItem && activeVersion && (
+            <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-200">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-lg font-bold text-slate-900">{activeItem.topic}</h2>
+                    <StatusBadge status={activeVersion.status} />
+                  </div>
+                  <div className="flex items-center gap-2 mt-2">
+                    <span className="text-xs text-slate-500">Version:</span>
+                    {activeItem.versions.map((v) => (
+                      <button
+                        key={v.id}
+                        onClick={() => setSelectedVer(v.version)}
+                        className={`px-2 py-0.5 rounded text-xs font-semibold cursor-pointer ${
+                          activeVersion.version === v.version
+                            ? "bg-indigo-600 text-white"
+                            : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        v{v.version}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <Upload className="h-3.5 w-3.5" /> Attach Image
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) => handleUploadImage(e, true)}
+                    />
+                  </label>
+                  <button
+                    onClick={regenerateVariants}
+                    disabled={regeneratingVariants}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {regeneratingVariants ? "Regenerating..." : "Regenerate Variants"}
+                  </button>
+                  <button
+                    onClick={generateVisualConcept}
+                    disabled={generatingVisual}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold cursor-pointer"
+                  >
+                    <ImageIcon className="h-3.5 w-3.5" />
+                    {generatingVisual ? "Generating..." : "Visual Card"}
+                  </button>
+                  <button
+                    onClick={() => {
+                      setEditCopy(activeVersion.coreCopy);
+                      setEditCta(activeVersion.cta || "");
+                      setEditSchedule(activeItem.scheduledFor ? activeItem.scheduledFor.slice(0, 10) : "");
+                      setEditVariants((activeVersion.platformVariants || []).map((v) => ({ ...v })));
+                      setEditing(true);
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+                  >
+                    {["DRAFT", "CHANGES_REQUESTED"].includes(activeItem.status)
+                      ? "Edit Draft"
+                      : "Edit (New Draft Version)"}
+                  </button>
+                  {["DRAFT", "CHANGES_REQUESTED"].includes(activeItem.status) && (
+                    <button
+                      onClick={submitApproval}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <Send className="h-3.5 w-3.5" /> Submit
+                    </button>
+                  )}
+                  {["APPROVED", "READY"].includes(activeItem.status) && (
+                    <button
+                      onClick={openExportPackage}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Export Ready Package
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {editing ? (
+                <form onSubmit={saveEdit} className="space-y-3">
+                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                    {["DRAFT", "CHANGES_REQUESTED"].includes(activeItem.status)
+                      ? "Editing draft copy."
+                      : "Editing approved/ready content automatically creates a new DRAFT version requiring re-approval."}
+                  </div>
+                  <textarea
+                    rows={4}
+                    value={editCopy}
+                    onChange={(e) => setEditCopy(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <input
+                      value={editCta}
+                      onChange={(e) => setEditCta(e.target.value)}
+                      placeholder="Call to action"
+                      className="px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                    <input
+                      type="date"
+                      value={editSchedule}
+                      onChange={(e) => setEditSchedule(e.target.value)}
+                      className="px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                  {editVariants.length > 0 && (
+                    <div className="space-y-2.5 pt-2 border-t border-slate-200">
+                      <div className="text-xs font-bold text-slate-700">Platform Variant Copy</div>
+                      {editVariants.map((pv, idx) => {
+                        const max = CHAR_LIMITS[pv.platform] || 3000;
+                        return (
+                          <div key={pv.platform} className="space-y-1">
+                            <div className="flex justify-between text-[11px] font-semibold text-slate-600">
+                              <span>{pv.platform}</span>
+                              <span>{(pv.copy || "").length} / {max}</span>
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={pv.copy}
+                              onChange={(e) =>
+                                setEditVariants((prev) =>
+                                  prev.map((item, j) => (j === idx ? { ...item, copy: e.target.value } : item))
+                                )
+                              }
+                              className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Save Version
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditing(false)}
+                      className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  {/* Attached Assets */}
+                  {activeItem.assets?.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {activeItem.assets.map((asset) => (
+                        <div
+                          key={asset.id}
+                          className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50"
+                        >
+                          <img
+                            src={resolveAssetUrl(asset.signedUrl)}
+                            alt={asset.originalFilename}
+                            className="w-full h-40 object-cover"
+                          />
+                          <div className="px-3 py-2 text-[11px] text-slate-600 flex justify-between">
+                            <span className="truncate">{asset.originalFilename}</span>
+                            <span>{asset.source}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Platform Variants */}
+                  <div>
+                    <h3 className="text-xs font-bold uppercase text-slate-400 mb-2">
+                      Platform-Adapted Variants
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {(activeVersion.platformVariants || []).map((v, i) => {
+                        const max = CHAR_LIMITS[v.platform] || 3000;
+                        return (
+                          <div
+                            key={i}
+                            className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2"
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-bold text-indigo-700">{v.platform}</span>
+                              <span className="text-[11px] text-slate-500">
+                                {v.copy.length} / {max} chars
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-800 whitespace-pre-wrap">{v.copy}</p>
+                            {v.hashtags?.length > 0 && (
+                              <div className="text-[11px] text-indigo-600">
+                                {v.hashtags.join(" ")}
+                              </div>
+                            )}
+                            {v.formatTip && (
+                              <div className="text-[11px] text-slate-500 italic">{v.formatTip}</div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {activeVersion.creativeBrief && (
+                    <div className="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-100 text-xs">
+                      <span className="font-semibold text-indigo-900">Creative Brief: </span>
+                      <span className="text-indigo-800">{activeVersion.creativeBrief}</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-2">
+                    {(activeVersion.qualityChecks || []).map((qc, i) => (
+                      <span
+                        key={i}
+                        className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700"
+                      >
+                        <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                        {qc.detail}
+                      </span>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Create Content Modal */}
+      {createOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateContent}
+            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 shadow-xl space-y-4"
+          >
+            <h3 className="text-lg font-bold text-slate-900">Generate Multi-Platform Content</h3>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Topic / Idea</label>
+              <input
+                required
+                value={form.topic}
+                onChange={(e) => setForm({ ...form, topic: e.target.value })}
+                placeholder="e.g., How real-time cohort analytics saves RevOps teams 8 hours/week"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Objective</label>
+              <input
+                value={form.objective}
+                onChange={(e) => setForm({ ...form, objective: e.target.value })}
+                placeholder="Educate and drive sandbox signups"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Format</label>
+                <select
+                  value={form.contentType}
+                  onChange={(e) => setForm({ ...form, contentType: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                >
+                  <option value="SINGLE_IMAGE">Single Image Post</option>
+                  <option value="TEXT_POST">Text Post</option>
+                  <option value="CAROUSEL">Carousel Concept</option>
+                  <option value="SHORT_VIDEO_SCRIPT">Short Video / Reel Script</option>
+                  <option value="CAPTION_VARIANTS">Caption Variants</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Target Calendar Date
+                </label>
+                <input
+                  type="date"
+                  value={form.scheduledFor}
+                  onChange={(e) => setForm({ ...form, scheduledFor: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Platforms</label>
+              <div className="flex flex-wrap gap-2">
+                {["LINKEDIN", "INSTAGRAM", "FACEBOOK", "X"].map((p) => (
+                  <button
+                    type="button"
+                    key={p}
+                    onClick={() => togglePlatform(p)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                      form.platforms.includes(p)
+                        ? "bg-indigo-600 text-white border-indigo-600"
+                        : "bg-white text-slate-600 border-slate-200"
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-2 text-xs text-slate-700">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.generateWithAi}
+                  onChange={(e) => setForm({ ...form, generateWithAi: e.target.checked })}
+                />
+                Generate platform-adapted copy via Content Creator agent
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.generateVisualCard}
+                  onChange={(e) => setForm({ ...form, generateVisualCard: e.target.checked })}
+                />
+                Generate brand visual concept card
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.submitForApproval}
+                  onChange={(e) => setForm({ ...form, submitForApproval: e.target.checked })}
+                />
+                Submit immediately for human approval
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creating || form.platforms.length === 0}
+                className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+              >
+                {creating ? "Generating..." : "Create Content"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Export Modal */}
+      {exportPreview && (
+        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">Ready Export Package</h3>
+              <StatusBadge status="READY" />
+            </div>
+            <p className="text-xs text-slate-500">
+              MVP Assist Mode: Prepared and approved for manual publishing — not automatically posted.
+            </p>
+            <pre className="max-h-80 overflow-auto p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800">
+              {JSON.stringify(exportPreview, null, 2)}
+            </pre>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => {
+                  const blob = new Blob([JSON.stringify(exportPreview, null, 2)], {
+                    type: "application/json",
+                  });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `content-export-v${exportPreview.version}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+              >
+                Download JSON Bundle
+              </button>
+              <button
+                onClick={() => setExportPreview(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}

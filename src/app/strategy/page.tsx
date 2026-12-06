@@ -1,0 +1,710 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  Compass,
+  Edit3,
+  Loader2,
+  MessageSquarePlus,
+  Plus,
+  Send,
+  Sparkles,
+} from "lucide-react";
+import { AppShell } from "@/components/AppShell";
+import { StatusBadge } from "@/components/StatusBadge";
+import { apiRequest } from "@/lib/api";
+import { useWorkspace } from "@/lib/workspaceContext";
+
+interface StrategyVersion {
+  id: string;
+  version: number;
+  executiveSummary: string;
+  objectives: string[];
+  audienceSegments: Array<{ segment: string; painPoints: string[]; channels: string[] }>;
+  painPoints: string[];
+  positioning: string;
+  valueProposition: string;
+  messagingPillars: Array<{ pillar: string; proofPoint: string }>;
+  channelRecommendations: Array<{ channel: string; role: string; rationale: string }>;
+  contentPillars: string[];
+  campaignOpportunities: string[];
+  measurementFramework: Array<{ kpi: string; targetGuidance: string }>;
+  rationale: string;
+  evidenceRefs: string[];
+  assumptions: string[];
+  risks: string[];
+  priorities: string[];
+  qualityChecks: Array<{ check: string; status: string; detail: string }>;
+  status: string;
+  createdAt: string;
+}
+
+interface StrategyRecord {
+  id: string;
+  title: string;
+  status: string;
+  currentVersion: number;
+  versions: StrategyVersion[];
+  updatedAt: string;
+}
+
+export default function StrategyPage() {
+  const { activeBrand, refreshWorkspace } = useWorkspace();
+  const [strategies, setStrategies] = useState<StrategyRecord[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedVersionNum, setSelectedVersionNum] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [aiObjective, setAiObjective] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editForm, setEditForm] = useState({
+    title: "",
+    executiveSummary: "",
+    positioning: "",
+    valueProposition: "",
+    objectivesText: "",
+    contentPillarsText: "",
+    assumptionsText: "",
+  });
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackComment, setFeedbackComment] = useState("");
+  const [feedbackRating, setFeedbackRating] = useState<"POSITIVE" | "NEGATIVE" | "CORRECTION">("CORRECTION");
+  const [banner, setBanner] = useState("");
+  const [error, setError] = useState("");
+
+  const loadStrategies = useCallback(async () => {
+    if (!activeBrand) return;
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ strategies: StrategyRecord[] }>(
+        `/brands/${activeBrand.id}/strategies`
+      );
+      setStrategies(res.strategies || []);
+      if (res.strategies.length > 0) {
+        const target = res.strategies.find((s) => s.id === selectedId) || res.strategies[0];
+        setSelectedId(target.id);
+        setSelectedVersionNum(target.currentVersion);
+      } else {
+        setSelectedId(null);
+        setSelectedVersionNum(null);
+      }
+    } catch (err: any) {
+      setError(err?.message || "Failed to load marketing strategies.");
+    } finally {
+      setLoading(false);
+    }
+  }, [activeBrand, selectedId]);
+
+  useEffect(() => {
+    setSelectedId(null);
+    loadStrategies();
+  }, [activeBrand?.id]);
+
+  const activeStrategy = strategies.find((s) => s.id === selectedId) || null;
+  const activeVersion =
+    activeStrategy?.versions.find((v) => v.version === selectedVersionNum) ||
+    activeStrategy?.versions[0] ||
+    null;
+
+  async function handleGenerateAi(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeBrand) return;
+    setGenerating(true);
+    setError("");
+    setBanner("");
+    try {
+      await apiRequest(`/brands/${activeBrand.id}/strategies`, {
+        method: "POST",
+        body: {
+          generateWithAi: true,
+          objective: aiObjective || `Develop 90-day growth marketing strategy for ${activeBrand.name}`,
+        },
+      });
+      setAiModalOpen(false);
+      setAiObjective("");
+      setBanner(
+        "Strategy workflow started! Research Agent and Marketing Strategist are drafting your strategy. Refreshing shortly..."
+      );
+      setTimeout(() => {
+        loadStrategies();
+        refreshWorkspace();
+      }, 4500);
+    } catch (err: any) {
+      setError(err?.message || "Failed to launch strategy generation.");
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  function startEditing() {
+    if (!activeStrategy || !activeVersion) return;
+    setEditForm({
+      title: activeStrategy.title,
+      executiveSummary: activeVersion.executiveSummary,
+      positioning: activeVersion.positioning,
+      valueProposition: activeVersion.valueProposition,
+      objectivesText: (activeVersion.objectives || []).join("\n"),
+      contentPillarsText: (activeVersion.contentPillars || []).join(", "),
+      assumptionsText: (activeVersion.assumptions || []).join("\n"),
+    });
+    setEditing(true);
+  }
+
+  async function saveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeStrategy) return;
+    setError("");
+    try {
+      const res = await apiRequest<{ strategy: StrategyRecord }>(`/strategies/${activeStrategy.id}`, {
+        method: "PATCH",
+        body: {
+          title: editForm.title,
+          executiveSummary: editForm.executiveSummary,
+          positioning: editForm.positioning,
+          valueProposition: editForm.valueProposition,
+          objectives: editForm.objectivesText
+            .split("\n")
+            .map((s) => s.trim())
+            .filter(Boolean),
+          contentPillars: editForm.contentPillarsText
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+          assumptions: editForm.assumptionsText
+            .split("\n")
+            .map((s) => s.trim())
+            .filter(Boolean),
+          expectedVersion: activeStrategy.currentVersion,
+        },
+      });
+      setEditing(false);
+      setBanner(
+        `Saved strategy v${res.strategy.currentVersion} as DRAFT. Submit for approval when ready.`
+      );
+      await loadStrategies();
+    } catch (err: any) {
+      setError(err?.message || "Failed to update strategy.");
+    }
+  }
+
+  async function activateStrategy() {
+    if (!activeStrategy) return;
+    setError("");
+    try {
+      await apiRequest(`/strategies/${activeStrategy.id}/activate`, { method: "POST" });
+      setBanner(`${activeStrategy.title} is now the ACTIVE strategy for ${activeBrand?.name}.`);
+      await loadStrategies();
+      await refreshWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to activate strategy.");
+    }
+  }
+
+  async function submitForApproval() {
+    if (!activeStrategy) return;
+    setError("");
+    try {
+      await apiRequest(`/strategies/${activeStrategy.id}/submit`, { method: "POST" });
+      setBanner(`Submitted ${activeStrategy.title} v${activeStrategy.currentVersion} for approval.`);
+      await loadStrategies();
+      await refreshWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to submit strategy.");
+    }
+  }
+
+  async function submitFeedback(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeBrand || !activeStrategy) return;
+    try {
+      await apiRequest("/feedback", {
+        method: "POST",
+        body: {
+          brandId: activeBrand.id,
+          agentCode: "marketing_strategist",
+          skillCode: "positioning_and_messaging",
+          deliverableType: "STRATEGY",
+          deliverableId: activeStrategy.id,
+          rating: feedbackRating,
+          category: "STRATEGY",
+          comment: feedbackComment,
+        },
+      });
+      setFeedbackOpen(false);
+      setFeedbackComment("");
+      setBanner("Feedback recorded for the Agency Learning Engine.");
+    } catch (err: any) {
+      setError(err?.message || "Failed to record feedback.");
+    }
+  }
+
+  return (
+    <AppShell
+      title="Marketing Strategy"
+      subtitle="Research-backed positioning, target audiences, channels, and versioned approvals."
+      actions={
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => loadStrategies()}
+            className="px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-sm font-medium text-slate-700 cursor-pointer"
+          >
+            Refresh
+          </button>
+          <button
+            onClick={() => setAiModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
+          >
+            <Sparkles className="h-4 w-4" />
+            Generate Strategy via AI
+          </button>
+        </div>
+      }
+    >
+      {banner && (
+        <div className="mb-4 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-800">
+          {banner}
+        </div>
+      )}
+      {error && (
+        <div className="mb-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-500">
+          <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2 text-indigo-600" />
+          Loading strategies for {activeBrand?.name}...
+        </div>
+      ) : strategies.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center">
+          <Compass className="h-10 w-10 text-indigo-500 mx-auto mb-3" />
+          <h2 className="text-lg font-bold text-slate-900">No marketing strategy yet</h2>
+          <p className="text-sm text-slate-500 max-w-md mx-auto mt-1 mb-5">
+            Let the Research Agent and Marketing Strategist analyze {activeBrand?.name} and draft a
+            versioned, approval-ready strategy.
+          </p>
+          <button
+            onClick={() => setAiModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            Generate First Strategy
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Strategy List */}
+          <div className="lg:col-span-4 space-y-2.5">
+            {strategies.map((s) => (
+              <button
+                key={s.id}
+                onClick={() => {
+                  setSelectedId(s.id);
+                  setSelectedVersionNum(s.currentVersion);
+                  setEditing(false);
+                }}
+                className={`w-full text-left p-4 rounded-xl border transition-all cursor-pointer ${
+                  activeStrategy?.id === s.id
+                    ? "bg-white border-indigo-400 ring-2 ring-indigo-500/10 shadow-xs"
+                    : "bg-white border-slate-200 hover:border-slate-300"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="font-semibold text-sm text-slate-900">{s.title}</div>
+                  <StatusBadge status={s.status} />
+                </div>
+                <div className="text-xs text-slate-500 mt-1.5 flex items-center justify-between">
+                  <span>Version {s.currentVersion}</span>
+                  <span>{new Date(s.updatedAt).toLocaleDateString()}</span>
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {/* Strategy Detail */}
+          {activeStrategy && activeVersion && (
+            <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl shadow-xs p-6 space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-200">
+                <div>
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <h2 className="text-lg font-bold text-slate-900">{activeStrategy.title}</h2>
+                    <StatusBadge status={activeVersion.status} />
+                  </div>
+                  <div className="flex items-center gap-2 mt-2">
+                    <span className="text-xs font-medium text-slate-500">Version:</span>
+                    {activeStrategy.versions.map((v) => (
+                      <button
+                        key={v.id}
+                        onClick={() => setSelectedVersionNum(v.version)}
+                        className={`px-2 py-0.5 rounded text-xs font-semibold cursor-pointer ${
+                          activeVersion.version === v.version
+                            ? "bg-indigo-600 text-white"
+                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                        }`}
+                      >
+                        v{v.version}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    onClick={startEditing}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                    {["DRAFT", "CHANGES_REQUESTED"].includes(activeStrategy.status)
+                      ? "Edit Draft"
+                      : "Create New Draft Version"}
+                  </button>
+                  {activeStrategy.status === "APPROVED" && (
+                    <button
+                      onClick={activateStrategy}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Set as Active Strategy
+                    </button>
+                  )}
+                  {["DRAFT", "CHANGES_REQUESTED"].includes(activeStrategy.status) && (
+                    <button
+                      onClick={submitForApproval}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      Submit for Approval
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setFeedbackOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
+                  >
+                    <MessageSquarePlus className="h-3.5 w-3.5" />
+                    Feedback
+                  </button>
+                </div>
+              </div>
+
+              {editing ? (
+                <form onSubmit={saveEdit} className="space-y-4">
+                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                    {["DRAFT", "CHANGES_REQUESTED"].includes(activeStrategy.status)
+                      ? "Updating current draft version."
+                      : "Editing an approved or active strategy will create a new DRAFT version requiring fresh human approval."}
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Title</label>
+                    <input
+                      value={editForm.title}
+                      onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Executive Summary
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={editForm.executiveSummary}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, executiveSummary: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Positioning
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={editForm.positioning}
+                      onChange={(e) => setEditForm({ ...editForm, positioning: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Value Proposition
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={editForm.valueProposition}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, valueProposition: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Objectives (one per line)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={editForm.objectivesText}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, objectivesText: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Content Pillars (comma-separated)
+                    </label>
+                    <input
+                      value={editForm.contentPillarsText}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, contentPillarsText: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Assumptions (one per line)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={editForm.assumptionsText}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, assumptionsText: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Save Version
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditing(false)}
+                      className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="space-y-5 text-sm">
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                      Executive Summary
+                    </h3>
+                    <p className="text-slate-700 leading-relaxed">
+                      {activeVersion.executiveSummary}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                        Positioning
+                      </h4>
+                      <p className="text-slate-800">{activeVersion.positioning}</p>
+                    </div>
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                        Value Proposition
+                      </h4>
+                      <p className="text-slate-800">{activeVersion.valueProposition}</p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-4 rounded-xl border border-slate-200">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                        Objectives & Priorities
+                      </h4>
+                      <ul className="list-disc list-inside space-y-1 text-slate-700 text-xs">
+                        {(activeVersion.objectives || []).map((o, i) => (
+                          <li key={i}>{o}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="p-4 rounded-xl border border-slate-200">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                        Content Pillars
+                      </h4>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(activeVersion.contentPillars || []).map((p, i) => (
+                          <span
+                            key={i}
+                            className="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100 text-xs font-medium"
+                          >
+                            {p}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {activeVersion.channelRecommendations?.length > 0 && (
+                    <div>
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                        Channel Recommendations
+                      </h3>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {activeVersion.channelRecommendations.map((ch, i) => (
+                          <div key={i} className="p-3.5 rounded-xl border border-slate-200 bg-white">
+                            <div className="font-semibold text-slate-900 text-xs">{ch.channel}</div>
+                            <div className="text-[11px] font-medium text-indigo-600 mt-0.5">
+                              {ch.role}
+                            </div>
+                            <p className="text-xs text-slate-600 mt-1">{ch.rationale}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-200 text-xs">
+                    <div>
+                      <h4 className="font-bold text-slate-700 mb-1">Rationale & Evidence</h4>
+                      <p className="text-slate-600 mb-1">{activeVersion.rationale}</p>
+                      <ul className="list-disc list-inside text-slate-500">
+                        {(activeVersion.evidenceRefs || []).map((ev, i) => (
+                          <li key={i}>{ev}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-slate-700 mb-1">Assumptions & Risks</h4>
+                      <ul className="list-disc list-inside text-amber-800 space-y-0.5">
+                        {(activeVersion.assumptions || []).map((a, i) => (
+                          <li key={i}>Assumption: {a}</li>
+                        ))}
+                        {(activeVersion.risks || []).map((r, i) => (
+                          <li key={i}>Risk: {r}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  {activeVersion.qualityChecks?.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-2">
+                      {activeVersion.qualityChecks.map((qc, i) => (
+                        <span
+                          key={i}
+                          className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700"
+                        >
+                          <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                          {qc.detail}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* AI Strategy Generation Modal */}
+      {aiModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleGenerateAi}
+            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 shadow-xl space-y-4"
+          >
+            <h3 className="text-lg font-bold text-slate-900">Generate Marketing Strategy</h3>
+            <p className="text-xs text-slate-500">
+              Research Agent & Marketing Strategist will use confirmed Brain facts and permitted
+              research for <strong>{activeBrand?.name}</strong>.
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Primary Marketing Objective
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={aiObjective}
+                onChange={(e) => setAiObjective(e.target.value)}
+                placeholder="e.g., Launch our B2B analytics tier and grow qualified inbound demos by 30% in Q3."
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setAiModalOpen(false)}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={generating}
+                className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+              >
+                {generating ? "Starting Workflow..." : "Run Strategy Agents"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Feedback Modal */}
+      {feedbackOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+          <form
+            onSubmit={submitFeedback}
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 shadow-xl space-y-4"
+          >
+            <h3 className="text-base font-bold text-slate-900">Strategy Feedback</h3>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Feedback Type</label>
+              <select
+                value={feedbackRating}
+                onChange={(e) => setFeedbackRating(e.target.value as any)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              >
+                <option value="POSITIVE">Positive (Worked well)</option>
+                <option value="CORRECTION">Correction (Needs refinement)</option>
+                <option value="NEGATIVE">Negative (Missed mark)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Comment</label>
+              <textarea
+                rows={3}
+                required
+                value={feedbackComment}
+                onChange={(e) => setFeedbackComment(e.target.value)}
+                placeholder="Share what the Marketing Strategist should improve next time..."
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setFeedbackOpen(false)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+              >
+                Submit Feedback
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </AppShell>
+  );
+}

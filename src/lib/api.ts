@@ -1,0 +1,90 @@
+export const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
+export const BACKEND_ORIGIN =
+  process.env.NEXT_PUBLIC_BACKEND_ORIGIN || "http://localhost:5000";
+
+export class ApiError extends Error {
+  code: string;
+  status: number;
+  details: Array<{ path?: string; message?: string }>;
+  correlationId?: string;
+
+  constructor(
+    message: string,
+    status = 500,
+    code = "API_ERROR",
+    details: Array<{ path?: string; message?: string }> = [],
+    correlationId?: string
+  ) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+    this.correlationId = correlationId;
+  }
+}
+
+export function getStoredToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem("smm_token");
+}
+
+export function setStoredToken(token: string | null) {
+  if (typeof window === "undefined") return;
+  if (token) {
+    localStorage.setItem("smm_token", token);
+  } else {
+    localStorage.removeItem("smm_token");
+  }
+}
+
+export function resolveAssetUrl(signedPath: string): string {
+  if (!signedPath) return "";
+  if (signedPath.startsWith("http")) return signedPath;
+  return `${BACKEND_ORIGIN}${signedPath}`;
+}
+
+export async function apiRequest<T = any>(
+  path: string,
+  options: {
+    method?: string;
+    body?: any;
+    isFormData?: boolean;
+    headers?: Record<string, string>;
+  } = {}
+): Promise<T> {
+  const token = getStoredToken();
+  const headers: Record<string, string> = {
+    ...(options.headers || {}),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  if (!options.isFormData && options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method: options.method || "GET",
+    headers,
+    body: options.isFormData
+      ? options.body
+      : options.body !== undefined
+      ? JSON.stringify(options.body)
+      : undefined,
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const errObj = data?.error;
+    throw new ApiError(
+      errObj?.message || `Request failed with status ${res.status}`,
+      res.status,
+      errObj?.code || "HTTP_ERROR",
+      errObj?.details || [],
+      errObj?.correlation_id
+    );
+  }
+
+  return data as T;
+}

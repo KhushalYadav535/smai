@@ -1,0 +1,1473 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  Brain,
+  Building2,
+  CheckCircle2,
+  Edit3,
+  FileText,
+  Globe,
+  History,
+  Link2,
+  Loader2,
+  Plus,
+  Search,
+  Shield,
+  Trash2,
+  Upload,
+  Users,
+} from "lucide-react";
+import { AppShell } from "@/components/AppShell";
+import { StatusBadge } from "@/components/StatusBadge";
+import { apiRequest } from "@/lib/api";
+import { useWorkspace } from "@/lib/workspaceContext";
+
+interface BrainFact {
+  id: string;
+  scopeType: string;
+  category: string;
+  key: string;
+  title: string;
+  value: string;
+  provenance: string;
+  confidence?: number;
+  sourceType: string;
+  sourceRef?: string;
+  sourceUrl?: string;
+  version: number;
+  hasConflict: boolean;
+  conflictDetail?: any;
+}
+
+interface KnowledgeDocument {
+  id: string;
+  title: string;
+  sourceType: string;
+  extractionStatus: string;
+  proposedFacts: any[];
+  sourceUrl?: string;
+  errorMessage?: string;
+}
+
+interface ResearchPermission {
+  generalWeb: boolean;
+  marketIndustry: boolean;
+  competitorResearch: boolean;
+  audienceTrends: boolean;
+  specifiedWebsitesOnly: boolean;
+  allowedDomains: string[];
+  connectedSocialData: boolean;
+}
+
+export default function BrandsPage() {
+  const { user: currentUser, tenant, businesses, activeBusiness, activeBrand, selectBrand, refreshWorkspace } = useWorkspace();
+  const [tab, setTab] = useState<"brain" | "knowledge" | "permissions" | "org" | "team">("brain");
+  const [facts, setFacts] = useState<BrainFact[]>([]);
+  const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
+  const [permissions, setPermissions] = useState<ResearchPermission | null>(null);
+  const [researchJobs, setResearchJobs] = useState<any[]>([]);
+  const [socialAccounts, setSocialAccounts] = useState<any[]>([]);
+  const [oauthStatus, setOauthStatus] = useState<any>(null);
+  const [teamMembers, setTeamMembers] = useState<any[]>([]);
+  const [brandMembers, setBrandMembers] = useState<any[]>([]);
+  const [roles, setRoles] = useState<any[]>([]);
+  const [retentionInfo, setRetentionInfo] = useState<{ retentionDays: number; expiredArchivedConversations: number } | null>(null);
+  const [cadenceInput, setCadenceInput] = useState("BALANCED");
+  const [retentionDaysInput, setRetentionDaysInput] = useState("365");
+  const [loading, setLoading] = useState(true);
+
+  const [factOpen, setFactOpen] = useState(false);
+  const [factForm, setFactForm] = useState({
+    scopeType: "BRAND",
+    category: "PROFILE",
+    key: "",
+    title: "",
+    value: "",
+  });
+  const [editingFact, setEditingFact] = useState<BrainFact | null>(null);
+  const [editFactForm, setEditFactForm] = useState({ title: "", value: "", category: "PROFILE" });
+  const [historyFact, setHistoryFact] = useState<any | null>(null);
+  const [conflictEdits, setConflictEdits] = useState<Record<string, string>>({});
+
+  const [urlInput, setUrlInput] = useState("");
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [domainText, setDomainText] = useState("");
+  const [researchQuery, setResearchQuery] = useState("");
+  const [researchCategory, setResearchCategory] = useState("COMPETITOR");
+  const [targetUrlsText, setTargetUrlsText] = useState("");
+
+  const [newBizOpen, setNewBizOpen] = useState(false);
+  const [editBizTarget, setEditBizTarget] = useState<any | null>(null);
+  const [bizForm, setBizForm] = useState({ name: "", industry: "", geography: "", description: "" });
+  const [newBrandOpen, setNewBrandOpen] = useState(false);
+  const [editBrandTarget, setEditBrandTarget] = useState<any | null>(null);
+  const [brandForm, setBrandForm] = useState({
+    name: "",
+    description: "",
+    toneOfVoice: "",
+    positioning: "",
+    shareBusinessFacts: true,
+  });
+
+  const [socialForm, setSocialForm] = useState({ platform: "LINKEDIN", accountHandle: "", displayName: "" });
+  const [inviteForm, setInviteForm] = useState({ name: "", email: "", password: "", role: "OPERATOR" });
+
+  const [banner, setBanner] = useState("");
+  const [error, setError] = useState("");
+
+  const loadBrandWorkspace = useCallback(async () => {
+    if (!activeBrand) return;
+    setLoading(true);
+    try {
+      const [brainRes, socialRes] = await Promise.all([
+        apiRequest<{
+          allFacts: BrainFact[];
+          documents: KnowledgeDocument[];
+          researchPermissions: ResearchPermission;
+          researchJobs: any[];
+        }>(`/brands/${activeBrand.id}/brain`),
+        apiRequest<{ accounts: any[]; platformOAuthConfigured: any }>(
+          `/brands/${activeBrand.id}/social-accounts`
+        ),
+      ]);
+      setFacts(brainRes.allFacts || []);
+      setDocuments(brainRes.documents || []);
+      setPermissions(brainRes.researchPermissions || null);
+      setDomainText((brainRes.researchPermissions?.allowedDomains || []).join(", "));
+      setResearchJobs(brainRes.researchJobs || []);
+      setSocialAccounts(socialRes.accounts || []);
+      setOauthStatus(socialRes.platformOAuthConfigured || null);
+      if (tenant) {
+        setCadenceInput(tenant.communicationCadence || "BALANCED");
+        setRetentionDaysInput(String(tenant.retentionDays || 365));
+      }
+      if (["OWNER", "ADMIN"].includes(currentUser?.role || "")) {
+        const [membersRes, rolesRes, retRes, bmRes] = await Promise.all([
+          apiRequest<{ members: any[] }>("/team/members"),
+          apiRequest<{ roles: any[] }>("/team/roles"),
+          apiRequest<{ retentionDays: number; expiredArchivedConversations: number }>("/tenant/retention"),
+          apiRequest<{ members: any[] }>(`/brands/${activeBrand.id}/members`),
+        ]);
+        setTeamMembers(membersRes.members || []);
+        setRoles(rolesRes.roles || []);
+        setRetentionInfo(retRes);
+        setBrandMembers(bmRes.members || []);
+      }
+    } catch (err: any) {
+      setError(err?.message || "Failed to load Business & Brand Brain.");
+    } finally {
+      setLoading(false);
+    }
+  }, [activeBrand, currentUser?.role, tenant]);
+
+  useEffect(() => {
+    loadBrandWorkspace();
+  }, [loadBrandWorkspace]);
+
+  async function saveFact(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeBrand || !activeBusiness) return;
+    setError("");
+    try {
+      const res = await apiRequest<{ conflictDetected: boolean }>("/brain/facts", {
+        method: "POST",
+        body: {
+          businessId: activeBusiness.id,
+          brandId: factForm.scopeType === "BUSINESS" ? null : activeBrand.id,
+          scopeType: factForm.scopeType,
+          category: factForm.category,
+          key: factForm.key || factForm.title.toLowerCase().replace(/[^a-z0-9]+/g, "_"),
+          title: factForm.title,
+          value: factForm.value,
+          provenance: "USER_CONFIRMED",
+        },
+      });
+      setFactOpen(false);
+      setFactForm({ scopeType: "BRAND", category: "PROFILE", key: "", title: "", value: "" });
+      setBanner(
+        res.conflictDetected
+          ? "Conflict detected against an existing confirmed fact! Resolve it below."
+          : "Confirmed fact saved to Brand Brain."
+      );
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to save fact.");
+    }
+  }
+
+  async function resolveConflict(factId: string, resolution: "KEEP_EXISTING" | "ACCEPT_NEW" | "EDIT") {
+    try {
+      await apiRequest(`/brain/facts/${factId}/resolve-conflict`, {
+        method: "POST",
+        body: {
+          resolution,
+          ...(resolution === "EDIT" ? { editedValue: conflictEdits[factId] || "" } : {}),
+        },
+      });
+      setBanner(`Conflict resolved (${resolution}).`);
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Conflict resolution failed.");
+    }
+  }
+
+  async function saveFactEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingFact) return;
+    setError("");
+    try {
+      await apiRequest(`/brain/facts/${editingFact.id}`, {
+        method: "PATCH",
+        body: { ...editFactForm, provenance: "USER_CONFIRMED" },
+      });
+      setEditingFact(null);
+      setBanner("Brain fact updated with version history preserved.");
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to update fact.");
+    }
+  }
+
+  async function openFactHistory(factId: string) {
+    try {
+      const res = await apiRequest<{ fact: any }>(`/brain/facts/${factId}/versions`);
+      setHistoryFact(res.fact);
+    } catch (err: any) {
+      setError(err?.message || "Could not load fact version history.");
+    }
+  }
+
+  async function handleDocUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !activeBrand || !activeBusiness) return;
+    setUploadingDoc(true);
+    setError("");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("businessId", activeBusiness.id);
+      fd.append("brandId", activeBrand.id);
+      fd.append("title", file.name);
+      await apiRequest("/knowledge/documents", { method: "POST", body: fd, isFormData: true });
+      setBanner(`Uploaded "${file.name}" and extracted candidate facts for your confirmation.`);
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Document upload failed.");
+    } finally {
+      setUploadingDoc(false);
+      e.target.value = "";
+    }
+  }
+
+  async function handleUrlIngest(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeBrand || !activeBusiness || !urlInput) return;
+    setUploadingDoc(true);
+    setError("");
+    try {
+      await apiRequest("/knowledge/documents", {
+        method: "POST",
+        body: { businessId: activeBusiness.id, brandId: activeBrand.id, url: urlInput },
+      });
+      setUrlInput("");
+      setBanner("Reference URL processed. Review extracted facts before confirming.");
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "URL ingestion failed.");
+    } finally {
+      setUploadingDoc(false);
+    }
+  }
+
+  async function confirmDocFacts(doc: KnowledgeDocument) {
+    try {
+      await apiRequest(`/knowledge/documents/${doc.id}/confirm-extraction`, {
+        method: "POST",
+        body: { approvedFacts: doc.proposedFacts || [] },
+      });
+      setBanner(`Confirmed facts from "${doc.title}" into Brand Brain.`);
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Confirmation failed.");
+    }
+  }
+
+  async function togglePermission(field: keyof ResearchPermission, value: boolean) {
+    if (!activeBrand) return;
+    try {
+      const res = await apiRequest<{ permissions: ResearchPermission }>(
+        `/brands/${activeBrand.id}/research-permissions`,
+        {
+          method: "PATCH",
+          body: { [field]: value },
+        }
+      );
+      setPermissions(res.permissions);
+      setBanner("Research permissions updated.");
+    } catch (err: any) {
+      setError(err?.message || "Could not update permissions.");
+    }
+  }
+
+  async function saveDomains() {
+    if (!activeBrand) return;
+    const allowedDomains = domainText
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const res = await apiRequest<{ permissions: ResearchPermission }>(
+      `/brands/${activeBrand.id}/research-permissions`,
+      { method: "PATCH", body: { allowedDomains } }
+    );
+    setPermissions(res.permissions);
+    setBanner("Allowed research domains updated.");
+  }
+
+  async function runTestResearch(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeBrand || !researchQuery) return;
+    setError("");
+    try {
+      const targetUrls = targetUrlsText
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await apiRequest<{ allowed: boolean; job: any }>(
+        `/brands/${activeBrand.id}/research-jobs`,
+        {
+          method: "POST",
+          body: { category: researchCategory, question: researchQuery, targetUrls },
+        }
+      );
+      setResearchQuery("");
+      setTargetUrlsText("");
+      setBanner(
+        res.allowed
+          ? "Research job completed with recorded sources."
+          : `Research blocked cleanly: ${res.job.blockedReason}`
+      );
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Research execution failed.");
+    }
+  }
+
+  async function saveBusinessEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editBizTarget) return;
+    try {
+      await apiRequest(`/businesses/${editBizTarget.id}`, {
+        method: "PATCH",
+        body: {
+          name: editBizTarget.name,
+          industry: editBizTarget.industry || "",
+          geography: editBizTarget.geography || "",
+          description: editBizTarget.description || "",
+        },
+      });
+      setEditBizTarget(null);
+      await refreshWorkspace();
+      setBanner("Business profile updated.");
+    } catch (err: any) {
+      setError(err?.message || "Failed to update business.");
+    }
+  }
+
+  async function saveBrandEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editBrandTarget) return;
+    try {
+      await apiRequest(`/brands/${editBrandTarget.id}`, {
+        method: "PATCH",
+        body: {
+          name: editBrandTarget.name,
+          description: editBrandTarget.description || "",
+          toneOfVoice: editBrandTarget.toneOfVoice || "",
+          positioning: editBrandTarget.positioning || "",
+          shareBusinessFacts: Boolean(editBrandTarget.shareBusinessFacts),
+        },
+      });
+      setEditBrandTarget(null);
+      await refreshWorkspace();
+      setBanner("Brand profile updated.");
+    } catch (err: any) {
+      setError(err?.message || "Failed to update brand.");
+    }
+  }
+
+  async function connectSocialAccount(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeBrand) return;
+    try {
+      await apiRequest(`/brands/${activeBrand.id}/social-accounts`, {
+        method: "POST",
+        body: socialForm,
+      });
+      setSocialForm({ platform: "LINKEDIN", accountHandle: "", displayName: "" });
+      setBanner("Social handle connected to brand profile.");
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to connect social handle.");
+    }
+  }
+
+  async function launchOAuthConnect(platform: "META" | "LINKEDIN") {
+    if (!activeBrand) return;
+    try {
+      const res = await apiRequest<{ authUrl: string }>(`/brands/${activeBrand.id}/oauth-url?platform=${platform}`);
+      window.location.href = res.authUrl;
+    } catch (err: any) {
+      setError(err?.message || `Unable to start ${platform} OAuth flow.`);
+    }
+  }
+
+  async function disconnectSocialAccount(accountId: string) {
+    if (!activeBrand) return;
+    try {
+      await apiRequest(`/brands/${activeBrand.id}/social-accounts/${accountId}`, { method: "DELETE" });
+      setBanner("Social account disconnected.");
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to disconnect social account.");
+    }
+  }
+
+  async function inviteTeamMember(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiRequest("/team/members", { method: "POST", body: inviteForm });
+      setInviteForm({ name: "", email: "", password: "", role: "OPERATOR" });
+      setBanner("Team member added to workspace.");
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to add team member.");
+    }
+  }
+
+  async function updateMemberRole(membershipId: string, role: string) {
+    try {
+      await apiRequest(`/team/members/${membershipId}`, { method: "PATCH", body: { role } });
+      setBanner("Member role updated.");
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Could not update member role.");
+    }
+  }
+
+  async function toggleBrandAccess(userId: string, hasAccess: boolean) {
+    if (!activeBrand) return;
+    try {
+      if (hasAccess) {
+        await apiRequest(`/brands/${activeBrand.id}/members/${userId}`, { method: "DELETE" });
+      } else {
+        await apiRequest(`/brands/${activeBrand.id}/members`, { method: "POST", body: { userId, role: "OPERATOR" } });
+      }
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to update brand membership.");
+    }
+  }
+
+  async function saveGovernancePreferences(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiRequest("/tenant/preferences", {
+        method: "PATCH",
+        body: {
+          communicationCadence: cadenceInput,
+          retentionDays: Number(retentionDaysInput || 365),
+        },
+      });
+      await refreshWorkspace();
+      await loadBrandWorkspace();
+      setBanner("Tenant communication cadence and retention policy saved.");
+    } catch (err: any) {
+      setError(err?.message || "Failed to update governance preferences.");
+    }
+  }
+
+  async function purgeExpiredArchives() {
+    try {
+      const res = await apiRequest<{ purgedArchivedConversations: number }>("/tenant/retention/purge", { method: "POST" });
+      setBanner(`Purged ${res.purgedArchivedConversations} expired archived conversation(s).`);
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Purge failed.");
+    }
+  }
+
+  async function createBusiness(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiRequest("/businesses", { method: "POST", body: bizForm });
+      setNewBizOpen(false);
+      setBizForm({ name: "", industry: "", geography: "", description: "" });
+      await refreshWorkspace();
+      setBanner("Business created.");
+    } catch (err: any) {
+      setError(err?.message || "Failed to create business.");
+    }
+  }
+
+  async function createBrand(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeBusiness) return;
+    try {
+      const res = await apiRequest<{ brand: { id: string; businessId: string } }>(
+        `/businesses/${activeBusiness.id}/brands`,
+        { method: "POST", body: brandForm }
+      );
+      setNewBrandOpen(false);
+      setBrandForm({ name: "", description: "", toneOfVoice: "", positioning: "", shareBusinessFacts: true });
+      await refreshWorkspace();
+      selectBrand(res.brand.businessId, res.brand.id);
+      setBanner("New isolated brand created and activated.");
+    } catch (err: any) {
+      setError(err?.message || "Failed to create brand.");
+    }
+  }
+
+  return (
+    <AppShell
+      title="Business & Brands"
+      subtitle={`Manage isolated brand intelligence, document extraction, provenance, and research permissions for ${activeBrand?.name || "your brand"}.`}
+      actions={
+        <div className="flex gap-2">
+          <button
+            onClick={() => setNewBizOpen(true)}
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" /> New Business
+          </button>
+          <button
+            onClick={() => setNewBrandOpen(true)}
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" /> New Brand
+          </button>
+        </div>
+      }
+    >
+      <div className="flex flex-wrap gap-2 mb-5 border-b border-slate-200 pb-3">
+        {[
+          { id: "brain", label: `Brand Brain (${facts.length})`, icon: Brain },
+          { id: "knowledge", label: `Uploads & URLs (${documents.length})`, icon: FileText },
+          { id: "permissions", label: "Research Permissions & History", icon: Shield },
+          { id: "org", label: `Businesses & Brands (${businesses.length})`, icon: Building2 },
+          { id: "team", label: "Team, Roles & Governance", icon: Users },
+        ].map((t) => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id as any)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+                tab === t.id
+                  ? "bg-indigo-600 text-white"
+                  : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {banner && (
+        <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-800">
+          {banner}
+        </div>
+      )}
+      {error && (
+        <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-500">
+          <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2 text-indigo-600" />
+          Loading Brand Brain...
+        </div>
+      ) : tab === "brain" ? (
+        <div className="space-y-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                {activeBrand?.name} Knowledge Repository
+              </h2>
+              <p className="text-xs text-slate-500">
+                Every fact tracks provenance and version history. Confirmed facts are never
+                silently overwritten.
+              </p>
+            </div>
+            <button
+              onClick={() => setFactOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" /> Add Confirmed Fact
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            {facts.map((f) => (
+              <div
+                key={f.id}
+                className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-bold text-slate-900">{f.title}</span>
+                    <span className="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">
+                      {f.scopeType} • {f.category} • v{f.version}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => openFactHistory(f.id)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-[11px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <History className="h-3 w-3" /> History
+                    </button>
+                    <button
+                      onClick={() => {
+                        setEditingFact(f);
+                        setEditFactForm({ title: f.title, value: f.value, category: f.category });
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-[11px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <Edit3 className="h-3 w-3" /> Edit
+                    </button>
+                    <StatusBadge status={f.provenance} />
+                  </div>
+                </div>
+                <p className="text-sm text-slate-700">{f.value}</p>
+                {f.sourceRef && (
+                  <div className="text-xs text-slate-500">
+                    Source: {f.sourceRef} {f.sourceUrl ? `(${f.sourceUrl})` : ""}
+                  </div>
+                )}
+
+                {f.hasConflict && f.conflictDetail && (
+                  <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs space-y-2">
+                    <div className="font-bold text-amber-900 flex items-center gap-1.5">
+                      <AlertTriangle className="h-4 w-4 text-amber-600" />
+                      Source Conflict Detected
+                    </div>
+                    <p className="text-amber-800">
+                      Proposed conflicting value: <strong>"{f.conflictDetail.proposedValue}"</strong>
+                    </p>
+                    <div className="flex flex-wrap gap-2 items-center">
+                      <button
+                        onClick={() => resolveConflict(f.id, "KEEP_EXISTING")}
+                        className="px-3 py-1 rounded-lg bg-white border border-amber-300 font-semibold text-amber-900 cursor-pointer"
+                      >
+                        Keep Existing Fact
+                      </button>
+                      <button
+                        onClick={() => resolveConflict(f.id, "ACCEPT_NEW")}
+                        className="px-3 py-1 rounded-lg bg-amber-600 text-white font-semibold cursor-pointer"
+                      >
+                        Accept Proposed Value
+                      </button>
+                      <input
+                        value={conflictEdits[f.id] ?? f.value}
+                        onChange={(e) => setConflictEdits({ ...conflictEdits, [f.id]: e.target.value })}
+                        placeholder="Custom resolved value..."
+                        className="px-2.5 py-1 rounded-lg border border-amber-300 bg-white text-slate-800 flex-1 min-w-[160px]"
+                      />
+                      <button
+                        onClick={() => resolveConflict(f.id, "EDIT")}
+                        className="px-3 py-1 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer"
+                      >
+                        Save Custom Resolution
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : tab === "knowledge" ? (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">Upload Brand Document</h3>
+              <p className="text-xs text-slate-500">
+                Supports PDF, TXT, MD, CSV, and JSON. Extracted statements require confirmation before entering Brain.
+              </p>
+              <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">
+                {uploadingDoc ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                Upload File
+                <input
+                  type="file"
+                  accept=".pdf,.txt,.md,.csv,.json"
+                  className="hidden"
+                  onChange={handleDocUpload}
+                  disabled={uploadingDoc}
+                />
+              </label>
+            </div>
+
+            <form
+              onSubmit={handleUrlIngest}
+              className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3"
+            >
+              <h3 className="text-sm font-bold text-slate-900">Ingest Reference URL</h3>
+              <p className="text-xs text-slate-500">
+                SSRF-protected public webpage ingestion with untrusted-text extraction guards.
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="url"
+                  required
+                  value={urlInput}
+                  onChange={(e) => setUrlInput(e.target.value)}
+                  placeholder="https://example.com/about"
+                  className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={uploadingDoc}
+                  className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Extract
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div className="space-y-3">
+            {documents.map((doc) => (
+              <div key={doc.id} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Link2 className="h-4 w-4 text-slate-400" />
+                    <span className="font-bold text-sm text-slate-900">{doc.title}</span>
+                  </div>
+                  <StatusBadge status={doc.extractionStatus} />
+                </div>
+                {doc.errorMessage && (
+                  <p className="text-xs text-rose-600">{doc.errorMessage}</p>
+                )}
+                {Array.isArray(doc.proposedFacts) && doc.proposedFacts.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-slate-700">
+                      Proposed Extracted Facts ({doc.proposedFacts.length})
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      {doc.proposedFacts.map((pf: any, idx: number) => (
+                        <div key={idx} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                          <div className="font-semibold text-slate-800">{pf.title}</div>
+                          <div className="text-slate-600 mt-0.5">{pf.value}</div>
+                        </div>
+                      ))}
+                    </div>
+                    {doc.extractionStatus !== "CONFIRMED" && (
+                      <button
+                        onClick={() => confirmDocFacts(doc)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Confirm Extracted Facts into Brain
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : tab === "permissions" ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+            <h2 className="text-sm font-bold text-slate-900">
+              Research Permissions — {activeBrand?.name}
+            </h2>
+            <p className="text-xs text-slate-500">
+              Agents strictly check these flags before running any research task.
+            </p>
+            {permissions && (
+              <div className="space-y-2.5 text-xs">
+                {[
+                  ["generalWeb", "General Web Research"],
+                  ["marketIndustry", "Market & Industry Research"],
+                  ["competitorResearch", "Competitor Research"],
+                  ["audienceTrends", "Audience & Trend Research"],
+                  ["specifiedWebsitesOnly", "Restrict to Specified Websites Only"],
+                  ["connectedSocialData", "Use Connected Social Account Data"],
+                ].map(([field, label]) => (
+                  <label
+                    key={field}
+                    className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <span className="font-semibold text-slate-800">{label}</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean((permissions as any)[field])}
+                      onChange={(e) =>
+                        togglePermission(field as keyof ResearchPermission, e.target.checked)
+                      }
+                      className="h-4 w-4 accent-indigo-600"
+                    />
+                  </label>
+                ))}
+                <div className="pt-2 space-y-1.5">
+                  <label className="block font-semibold text-slate-700">
+                    Allowed Domains (comma-separated)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      value={domainText}
+                      onChange={(e) => setDomainText(e.target.value)}
+                      placeholder="example.com, techcrunch.com"
+                      className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300"
+                    />
+                    <button
+                      onClick={saveDomains}
+                      className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-7 space-y-4">
+            <form
+              onSubmit={runTestResearch}
+              className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3"
+            >
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                <Search className="h-4 w-4 text-indigo-600" /> Run Permitted Research Job
+              </h3>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <select
+                  value={researchCategory}
+                  onChange={(e) => setResearchCategory(e.target.value)}
+                  className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold"
+                >
+                  <option value="COMPETITOR">Competitor Research</option>
+                  <option value="MARKET_INDUSTRY">Market / Industry</option>
+                  <option value="AUDIENCE_TREND">Audience / Trends</option>
+                  <option value="GENERAL_WEB">General Web</option>
+                </select>
+                <input
+                  required
+                  value={researchQuery}
+                  onChange={(e) => setResearchQuery(e.target.value)}
+                  placeholder="Ask a research question..."
+                  className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                />
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Execute
+                </button>
+              </div>
+              <input
+                value={targetUrlsText}
+                onChange={(e) => setTargetUrlsText(e.target.value)}
+                placeholder="Optional target URLs (comma-separated, e.g. https://example.com)"
+                className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
+              />
+            </form>
+
+            <div className="space-y-2.5">
+              {researchJobs.map((job) => (
+                <div key={job.id} className="bg-white border border-slate-200 rounded-2xl p-4 text-xs space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-900">{job.question}</span>
+                    <StatusBadge status={job.status} />
+                  </div>
+                  {job.blockedReason && (
+                    <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700">
+                      Blocked: {job.blockedReason}
+                    </div>
+                  )}
+                  {job.findings?.map((f: any) => (
+                    <div key={f.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                      <div className="font-semibold text-slate-800">{f.claim}</div>
+                      <div className="text-slate-600">{f.summary}</div>
+                      <div className="text-[11px] text-slate-500 flex items-center gap-2">
+                        <Globe className="h-3 w-3" /> {f.publisher} • {f.sourceUrl} • Confidence: {f.confidence}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : tab === "org" ? (
+        <div className="space-y-5">
+          {businesses.map((biz) => (
+            <div key={biz.id} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">{biz.name}</h3>
+                  <p className="text-xs text-slate-500">
+                    {biz.industry || "Business"} • {biz.geography || "Global"}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setEditBizTarget({ ...biz })}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  <Edit3 className="h-3 w-3" /> Edit Business
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {biz.brands.map((br: any) => (
+                  <div
+                    key={br.id}
+                    className={`p-4 rounded-xl border ${
+                      activeBrand?.id === br.id
+                        ? "border-indigo-400 bg-indigo-50/40"
+                        : "border-slate-200 bg-slate-50/40"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-sm text-slate-900">{br.name}</span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => setEditBrandTarget({ ...br })}
+                          className="text-xs text-slate-500 hover:text-slate-900 cursor-pointer"
+                          title="Edit Brand"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                        {activeBrand?.id === br.id ? (
+                          <StatusBadge status="ACTIVE" />
+                        ) : (
+                          <button
+                            onClick={() => selectBrand(biz.id, br.id)}
+                            className="text-xs font-semibold text-indigo-600 hover:underline cursor-pointer"
+                          >
+                            Switch to Brand
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-xs text-slate-600 mt-1">{br.description || br.positioning}</p>
+                    <div className="text-[11px] text-slate-500 mt-2">
+                      Channels: {(br.preferredChannels || []).join(", ") || "None"} • Brand Isolation: Enforced
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+
+          {/* Social Accounts & Central Integration Status */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">
+                Social Integrations — {activeBrand?.name}
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                {oauthStatus?.meta && (
+                  <button
+                    onClick={() => launchOAuthConnect("META")}
+                    className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Connect via Meta OAuth
+                  </button>
+                )}
+                {oauthStatus?.linkedin && (
+                  <button
+                    onClick={() => launchOAuthConnect("LINKEDIN")}
+                    className="px-3 py-1.5 rounded-lg bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Connect via LinkedIn OAuth
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">
+                Meta Platform App: {oauthStatus?.meta ? `Configured (${oauthStatus.metaApiVersion})` : "Not configured"}
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">
+                LinkedIn App: {oauthStatus?.linkedin ? "Configured" : "Not configured"}
+              </span>
+            </div>
+
+            <form onSubmit={connectSocialAccount} className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+              <select
+                value={socialForm.platform}
+                onChange={(e) => setSocialForm({ ...socialForm, platform: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-300"
+              >
+                {["LINKEDIN", "INSTAGRAM", "FACEBOOK", "X"].map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
+              <input
+                required
+                placeholder="Display Name"
+                value={socialForm.displayName}
+                onChange={(e) => setSocialForm({ ...socialForm, displayName: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-300"
+              />
+              <input
+                required
+                placeholder="@handle"
+                value={socialForm.accountHandle}
+                onChange={(e) => setSocialForm({ ...socialForm, accountHandle: e.target.value })}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-300"
+              />
+              <button
+                type="submit"
+                className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer"
+              >
+                Attach Social Profile
+              </button>
+            </form>
+
+            {socialAccounts.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                No social accounts connected for {activeBrand?.name} yet. MVP operates safely in Assist Mode.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {socialAccounts.map((sa) => (
+                  <div key={sa.id} className="text-xs p-2.5 rounded-lg border border-slate-200 flex items-center justify-between">
+                    <span>{sa.platform}: {sa.displayName} ({sa.accountHandle})</span>
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={sa.status} />
+                      <button
+                        onClick={() => disconnectSocialAccount(sa.id)}
+                        className="p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                        title="Disconnect"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {!["OWNER", "ADMIN"].includes(currentUser?.role || "") ? (
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 text-xs text-slate-600">
+              Team administration and tenant retention settings require OWNER or ADMIN role. Your current role: <strong>{currentUser?.role}</strong>.
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <form onSubmit={inviteTeamMember} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-slate-900">Invite / Add Workspace Member</h3>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <input
+                      required
+                      placeholder="Full Name"
+                      value={inviteForm.name}
+                      onChange={(e) => setInviteForm({ ...inviteForm, name: e.target.value })}
+                      className="px-3 py-2 rounded-lg border border-slate-300"
+                    />
+                    <input
+                      required
+                      type="email"
+                      placeholder="Email"
+                      value={inviteForm.email}
+                      onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
+                      className="px-3 py-2 rounded-lg border border-slate-300"
+                    />
+                    <input
+                      required
+                      type="password"
+                      minLength={8}
+                      placeholder="Temporary Password (8+ chars)"
+                      value={inviteForm.password}
+                      onChange={(e) => setInviteForm({ ...inviteForm, password: e.target.value })}
+                      className="px-3 py-2 rounded-lg border border-slate-300"
+                    />
+                    <select
+                      value={inviteForm.role}
+                      onChange={(e) => setInviteForm({ ...inviteForm, role: e.target.value })}
+                      className="px-3 py-2 rounded-lg border border-slate-300"
+                    >
+                      {["ADMIN", "OPERATOR", "APPROVER", "VIEWER"].map((r) => (
+                        <option key={r} value={r}>{r}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">
+                    Add Member
+                  </button>
+                </form>
+
+                <form onSubmit={saveGovernancePreferences} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-slate-900">Cadence & Data Retention Governance</h3>
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Agency Cadence</label>
+                      <select
+                        value={cadenceInput}
+                        onChange={(e) => setCadenceInput(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                      >
+                        <option value="CONSERVATIVE">CONSERVATIVE</option>
+                        <option value="BALANCED">BALANCED</option>
+                        <option value="PROACTIVE">PROACTIVE</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Archive Retention (Days)</label>
+                      <input
+                        type="number"
+                        min={30}
+                        max={3650}
+                        value={retentionDaysInput}
+                        onChange={(e) => setRetentionDaysInput(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <button type="submit" className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer">
+                      Save Policy
+                    </button>
+                    {retentionInfo && (
+                      <button
+                        type="button"
+                        onClick={purgeExpiredArchives}
+                        className="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold cursor-pointer"
+                      >
+                        Purge Expired ({retentionInfo.expiredArchivedConversations})
+                      </button>
+                    )}
+                  </div>
+                </form>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Team Members & Scoped Brand Access ({activeBrand?.name})
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  When at least one member is explicitly assigned to {activeBrand?.name}, only assigned members can access it. Leave unassigned for open tenant-wide access.
+                </p>
+                <div className="space-y-2">
+                  {teamMembers.map((m) => {
+                    const hasBrandAccess = brandMembers.some((bm) => bm.userId === m.userId);
+                    return (
+                      <div key={m.id} className="p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div>
+                          <div className="font-bold text-slate-900">{m.user?.name} ({m.user?.email})</div>
+                          <div className="text-[11px] text-slate-500">Tenant Role: {m.role}</div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={m.role}
+                            disabled={m.userId === currentUser?.id}
+                            onChange={(e) => updateMemberRole(m.id, e.target.value)}
+                            className="px-2 py-1 rounded border border-slate-300"
+                          >
+                            {["OWNER", "ADMIN", "OPERATOR", "APPROVER", "VIEWER"].map((r) => (
+                              <option key={r} value={r}>{r}</option>
+                            ))}
+                          </select>
+                          <button
+                            onClick={() => toggleBrandAccess(m.userId, hasBrandAccess)}
+                            className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
+                              hasBrandAccess
+                                ? "bg-indigo-600 text-white"
+                                : "border border-slate-200 text-slate-600 hover:bg-slate-50"
+                            }`}
+                          >
+                            {hasBrandAccess ? "Assigned to Brand" : "Restrict/Assign Brand"}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {roles.length > 0 && (
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-2">
+                  <h3 className="text-sm font-bold text-slate-900">Role Permission Matrix</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    {roles.map((r) => (
+                      <div key={r.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                        <div className="font-bold text-slate-900">{r.code} — {r.name}</div>
+                        <div className="text-slate-500 mt-0.5">{r.description}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Add Fact Modal */}
+      {factOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+          <form onSubmit={saveFact} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+            <h3 className="text-base font-bold text-slate-900">Add Confirmed Brain Fact</h3>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-semibold mb-1">Scope</label>
+                <select
+                  value={factForm.scopeType}
+                  onChange={(e) => setFactForm({ ...factForm, scopeType: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                >
+                  <option value="BRAND">Brand-only (Isolated)</option>
+                  <option value="BUSINESS">Business-wide</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Category</label>
+                <select
+                  value={factForm.category}
+                  onChange={(e) => setFactForm({ ...factForm, category: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                >
+                  {["PROFILE", "PRODUCT", "AUDIENCE", "TONE", "GUIDELINES", "CLAIM", "OFFER", "OBJECTIVE"].map(
+                    (c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    )
+                  )}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Title</label>
+              <input
+                required
+                value={factForm.title}
+                onChange={(e) => setFactForm({ ...factForm, title: e.target.value })}
+                placeholder="Approved Guarantee"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Fact Value</label>
+              <textarea
+                rows={3}
+                required
+                value={factForm.value}
+                onChange={(e) => setFactForm({ ...factForm, value: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setFactOpen(false)}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+              >
+                Save Fact
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* New Business Modal */}
+      {newBizOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+          <form onSubmit={createBusiness} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+            <h3 className="text-base font-bold text-slate-900">Create Business</h3>
+            <input
+              required
+              placeholder="Business Name"
+              value={bizForm.name}
+              onChange={(e) => setBizForm({ ...bizForm, name: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+            <input
+              placeholder="Industry"
+              value={bizForm.industry}
+              onChange={(e) => setBizForm({ ...bizForm, industry: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+            <input
+              placeholder="Geography"
+              value={bizForm.geography}
+              onChange={(e) => setBizForm({ ...bizForm, geography: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+            <textarea
+              rows={2}
+              placeholder="Description"
+              value={bizForm.description}
+              onChange={(e) => setBizForm({ ...bizForm, description: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setNewBizOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold">
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">
+                Create Business
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* New Brand Modal */}
+      {newBrandOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+          <form onSubmit={createBrand} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+            <h3 className="text-base font-bold text-slate-900">
+              Create Brand under {activeBusiness?.name}
+            </h3>
+            <input
+              required
+              placeholder="Brand Name"
+              value={brandForm.name}
+              onChange={(e) => setBrandForm({ ...brandForm, name: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+            <textarea
+              rows={2}
+              placeholder="Brand Description"
+              value={brandForm.description}
+              onChange={(e) => setBrandForm({ ...brandForm, description: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+            <input
+              placeholder="Tone of Voice (e.g., Bold, helpful, concise)"
+              value={brandForm.toneOfVoice}
+              onChange={(e) => setBrandForm({ ...brandForm, toneOfVoice: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+            <input
+              placeholder="Positioning statement"
+              value={brandForm.positioning}
+              onChange={(e) => setBrandForm({ ...brandForm, positioning: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={brandForm.shareBusinessFacts}
+                onChange={(e) => setBrandForm({ ...brandForm, shareBusinessFacts: e.target.checked })}
+              />
+              Allow sharing parent business-level facts (brand facts remain strictly isolated)
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setNewBrandOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold">
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">
+                Create Brand
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Fact Modal */}
+      {editingFact && (
+        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+          <form onSubmit={saveFactEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+            <h3 className="text-base font-bold text-slate-900">Edit Brain Fact (v{editingFact.version} -&gt; v{editingFact.version + 1})</h3>
+            <input
+              required
+              value={editFactForm.title}
+              onChange={(e) => setEditFactForm({ ...editFactForm, title: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+            <textarea
+              rows={3}
+              required
+              value={editFactForm.value}
+              onChange={(e) => setEditFactForm({ ...editFactForm, value: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditingFact(null)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold">
+                Cancel
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">
+                Save New Version
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Fact Version History Modal */}
+      {historyFact && (
+        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 space-y-3 max-h-[80vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">Fact History — {historyFact.title}</h3>
+              <button onClick={() => setHistoryFact(null)} className="text-xs font-semibold text-slate-500 cursor-pointer">Close</button>
+            </div>
+            <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs">
+              <div className="font-bold text-indigo-900">Current (v{historyFact.version})</div>
+              <div className="text-indigo-800 mt-0.5">{historyFact.value}</div>
+            </div>
+            {(historyFact.versions || []).map((v: any) => (
+              <div key={v.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                <div className="font-semibold text-slate-800">v{v.version} • {v.provenance}</div>
+                <div className="text-slate-600 mt-0.5">{v.value}</div>
+                {v.changeReason && <div className="text-[11px] text-slate-400 mt-1">{v.changeReason}</div>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Edit Business Modal */}
+      {editBizTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+          <form onSubmit={saveBusinessEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-3">
+            <h3 className="text-base font-bold text-slate-900">Edit Business</h3>
+            <input required value={editBizTarget.name} onChange={(e) => setEditBizTarget({ ...editBizTarget, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            <input placeholder="Industry" value={editBizTarget.industry || ""} onChange={(e) => setEditBizTarget({ ...editBizTarget, industry: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            <input placeholder="Geography" value={editBizTarget.geography || ""} onChange={(e) => setEditBizTarget({ ...editBizTarget, geography: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            <textarea rows={2} placeholder="Description" value={editBizTarget.description || ""} onChange={(e) => setEditBizTarget({ ...editBizTarget, description: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditBizTarget(null)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold">Cancel</button>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">Save Business</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Brand Modal */}
+      {editBrandTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+          <form onSubmit={saveBrandEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-3">
+            <h3 className="text-base font-bold text-slate-900">Edit Brand</h3>
+            <input required value={editBrandTarget.name} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            <textarea rows={2} placeholder="Description" value={editBrandTarget.description || ""} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, description: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            <input placeholder="Tone of Voice" value={editBrandTarget.toneOfVoice || ""} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, toneOfVoice: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            <input placeholder="Positioning" value={editBrandTarget.positioning || ""} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, positioning: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditBrandTarget(null)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold">Cancel</button>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">Save Brand</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </AppShell>
+  );
+}

@@ -1,0 +1,729 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  Activity,
+  ArrowUpRight,
+  Bot,
+  CheckCircle2,
+  Cpu,
+  History,
+  Loader2,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  XCircle,
+} from "lucide-react";
+import { AppShell } from "@/components/AppShell";
+import { StatusBadge } from "@/components/StatusBadge";
+import { apiRequest } from "@/lib/api";
+import { useWorkspace } from "@/lib/workspaceContext";
+
+interface WorkflowTask {
+  id: string;
+  stepOrder: number;
+  assignedCapability: string;
+  objective: string;
+  status: string;
+  retryCount: number;
+  errorMessage?: string;
+  outputEnvelope?: any;
+}
+
+interface ActivityWorkflow {
+  id: string;
+  title: string;
+  objective: string;
+  intent: string;
+  status: string;
+  progressPct: number;
+  currentStep?: string;
+  nextAction?: string;
+  conversationId?: string;
+  tasks: WorkflowTask[];
+  events: Array<{ id: string; title: string; detail?: string; createdAt: string }>;
+  updatedAt: string;
+}
+
+interface ApprovalItem {
+  id: string;
+  objectType: string;
+  objectId: string;
+  objectVersion: number;
+  title: string;
+  summary: string;
+  status: string;
+  decisions: Array<{ decision: string; comments?: string; createdAt: string }>;
+  createdAt: string;
+}
+
+interface SkillItem {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  ownerAgentCode: string;
+  activeVersionNumber: number;
+  versions: Array<{ id: string; version: number; status: string; evalScore?: number; instructions: string }>;
+}
+
+interface ProposalItem {
+  id: string;
+  title: string;
+  gapSummary: string;
+  scope: string;
+  baseVersion: number;
+  candidateVersion: number;
+  status: string;
+  evaluationSummary?: any;
+  evaluationRuns?: Array<{
+    id: string;
+    baselineScore: number;
+    candidateScore: number;
+    passed: boolean;
+    evaluatorModel: string;
+    fixtureResults: any[];
+  }>;
+  skill: SkillItem;
+}
+
+export default function ActivitiesPage() {
+  const { activeBrand, refreshWorkspace } = useWorkspace();
+  const [tab, setTab] = useState<"activities" | "approvals" | "learning" | "audit">("activities");
+  const [filter, setFilter] = useState("ALL");
+  const [activities, setActivities] = useState<ActivityWorkflow[]>([]);
+  const [approvals, setApprovals] = useState<ApprovalItem[]>([]);
+  const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [proposals, setProposals] = useState<ProposalItem[]>([]);
+  const [agents, setAgents] = useState<any[]>([]);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [decisionModal, setDecisionModal] = useState<{
+    approval: ApprovalItem;
+    decision: "APPROVED" | "CHANGES_REQUESTED" | "REJECTED";
+  } | null>(null);
+  const [decisionComment, setDecisionComment] = useState("");
+  const [selectedSkillId, setSelectedSkillId] = useState("");
+  const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
+  const [banner, setBanner] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const t = sp.get("tab");
+      if (t === "approvals" || t === "learning" || t === "audit") setTab(t);
+    }
+  }, []);
+
+  const loadAll = useCallback(async () => {
+    if (!activeBrand) return;
+    setLoading(true);
+    try {
+      const [actRes, appRes, skillRes, propRes, agentRes, auditRes] = await Promise.all([
+        apiRequest<{ activities: ActivityWorkflow[] }>(`/activities?brandId=${activeBrand.id}`),
+        apiRequest<{ approvals: ApprovalItem[] }>(`/approvals?brandId=${activeBrand.id}`),
+        apiRequest<{ skills: SkillItem[] }>("/skills"),
+        apiRequest<{ proposals: ProposalItem[] }>("/learning/proposals"),
+        apiRequest<{ agents: any[] }>("/agents"),
+        apiRequest<{ auditLogs: any[] }>(`/audit-logs?brandId=${activeBrand.id}`),
+      ]);
+      setActivities(actRes.activities || []);
+      setApprovals(appRes.approvals || []);
+      setSkills(skillRes.skills || []);
+      if (skillRes.skills?.length && !selectedSkillId) {
+        setSelectedSkillId(skillRes.skills[0].id);
+      }
+      setProposals(propRes.proposals || []);
+      setAgents(agentRes.agents || []);
+      setAuditLogs(auditRes.auditLogs || []);
+    } catch (err: any) {
+      setError(err?.message || "Failed to load Agency Activities.");
+    } finally {
+      setLoading(false);
+    }
+  }, [activeBrand, selectedSkillId]);
+
+  useEffect(() => {
+    loadAll();
+  }, [activeBrand?.id]);
+
+  async function handleApprovalDecision(e: React.FormEvent) {
+    e.preventDefault();
+    if (!decisionModal) return;
+    setError("");
+    try {
+      await apiRequest(`/approvals/${decisionModal.approval.id}/decision`, {
+        method: "POST",
+        body: {
+          decision: decisionModal.decision,
+          comments: decisionComment,
+        },
+      });
+      setBanner(
+        `Decision "${decisionModal.decision}" recorded for ${decisionModal.approval.title} v${decisionModal.approval.objectVersion}.`
+      );
+      setDecisionModal(null);
+      setDecisionComment("");
+      await loadAll();
+      await refreshWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Approval decision failed.");
+    }
+  }
+
+  async function retryWorkflow(id: string) {
+    try {
+      await apiRequest(`/activities/${id}/retry`, { method: "POST" });
+      setBanner("Workflow retry queued safely without duplicating completed steps.");
+      setTimeout(loadAll, 2500);
+    } catch (err: any) {
+      setError(err?.message || "Retry failed.");
+    }
+  }
+
+  async function cancelWorkflow(id: string) {
+    try {
+      await apiRequest(`/activities/${id}/cancel`, { method: "POST" });
+      await loadAll();
+    } catch (err: any) {
+      setError(err?.message || "Cancel failed.");
+    }
+  }
+
+  async function createProposal() {
+    if (!selectedSkillId || !activeBrand) return;
+    setError("");
+    try {
+      await apiRequest("/learning/proposals", {
+        method: "POST",
+        body: { skillId: selectedSkillId, brandId: activeBrand.id, scope: "BRAND" },
+      });
+      setBanner("Generated brand-scoped skill improvement proposal.");
+      await loadAll();
+    } catch (err: any) {
+      setError(err?.message || "Could not create proposal.");
+    }
+  }
+
+  async function evaluateSkillProposal(proposalId: string) {
+    try {
+      await apiRequest(`/learning/proposals/${proposalId}/evaluate`, { method: "POST" });
+      setBanner("Evaluated candidate against regression fixtures and baseline.");
+      await loadAll();
+      await refreshWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Evaluation failed.");
+    }
+  }
+
+  async function activateSkillProposal(proposalId: string) {
+    try {
+      await apiRequest(`/learning/proposals/${proposalId}/approve`, { method: "POST" });
+      setBanner("Candidate skill version approved and activated.");
+      await loadAll();
+      await refreshWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Activation failed.");
+    }
+  }
+
+  async function rollbackSkill(skillId: string, targetVersion: number) {
+    try {
+      await apiRequest(`/learning/skills/${skillId}/rollback`, {
+        method: "POST",
+        body: { targetVersion },
+      });
+      setBanner(`Rolled back skill to v${targetVersion}.`);
+      await loadAll();
+    } catch (err: any) {
+      setError(err?.message || "Rollback failed.");
+    }
+  }
+
+  const filteredActivities = activities.filter((a) => {
+    if (filter === "ALL") return true;
+    if (filter === "IN_PROGRESS") return ["CREATED", "READY", "RUNNING"].includes(a.status);
+    if (filter === "WAITING") return a.status === "WAITING_FOR_USER";
+    if (filter === "COMPLETED") return a.status === "COMPLETED";
+    if (filter === "FAILED") return ["FAILED", "BLOCKED", "CANCELLED"].includes(a.status);
+    return true;
+  });
+
+  const pendingApprovalsCount = approvals.filter((a) => a.status === "PENDING").length;
+
+  return (
+    <AppShell
+      title="Agency Activities & Governance"
+      subtitle="Monitor specialist agent workflows, decide version-bound approvals, and govern skill improvements."
+      actions={
+        <button
+          onClick={loadAll}
+          className="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 cursor-pointer"
+        >
+          Refresh
+        </button>
+      }
+    >
+      <div className="flex flex-wrap gap-2 mb-5 border-b border-slate-200 pb-3">
+        {[
+          { id: "activities", label: `Activities (${activities.length})`, icon: Activity },
+          { id: "approvals", label: `Approvals Queue (${pendingApprovalsCount} pending)`, icon: ShieldCheck },
+          { id: "learning", label: `Learning & Skills (${skills.length})`, icon: Cpu },
+          { id: "audit", label: "Audit Trail", icon: History },
+        ].map((t) => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id as any)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+                tab === t.id
+                  ? "bg-indigo-600 text-white"
+                  : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {banner && (
+        <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-800">
+          {banner}
+        </div>
+      )}
+      {error && (
+        <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-500">
+          <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2 text-indigo-600" />
+          Loading activity center...
+        </div>
+      ) : tab === "activities" ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            {[
+              ["ALL", "All"],
+              ["IN_PROGRESS", "In Progress"],
+              ["WAITING", "Waiting for Me"],
+              ["COMPLETED", "Completed"],
+              ["FAILED", "Failed / Needs Attention"],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => setFilter(key)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer ${
+                  filter === key
+                    ? "bg-slate-900 text-white border-slate-900"
+                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {filteredActivities.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center text-sm text-slate-500">
+              No workflow activities match this filter.
+            </div>
+          ) : (
+            filteredActivities.map((act) => (
+              <div key={act.id} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <h3 className="text-base font-bold text-slate-900">{act.title}</h3>
+                      <StatusBadge status={act.status} />
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">{act.objective}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {act.conversationId && (
+                      <Link
+                        href={`/conversation?conversationId=${act.conversationId}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-indigo-600 hover:bg-indigo-50"
+                      >
+                        Resume in Conversation <ArrowUpRight className="h-3.5 w-3.5" />
+                      </Link>
+                    )}
+                    {["FAILED", "BLOCKED"].includes(act.status) && (
+                      <button
+                        onClick={() => retryWorkflow(act.id)}
+                        className="px-2.5 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Retry Failed Step
+                      </button>
+                    )}
+                    {["CREATED", "READY", "RUNNING"].includes(act.status) && (
+                      <button
+                        onClick={() => cancelWorkflow(act.id)}
+                        className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Progress bar */}
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs text-slate-600">
+                    <span>{act.currentStep || "Status"}</span>
+                    <span className="font-semibold">{act.progressPct}%</span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-2 rounded-full bg-indigo-600 transition-all"
+                      style={{ width: `${act.progressPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Tasks */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {act.tasks.map((t) => (
+                    <div
+                      key={t.id}
+                      className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-800 inline-flex items-center gap-1">
+                          <Bot className="h-3.5 w-3.5 text-indigo-600" />
+                          Step {t.stepOrder}: {t.assignedCapability.replace(/_/g, " ")}
+                        </span>
+                        <StatusBadge status={t.status} />
+                      </div>
+                      <p className="text-slate-600 line-clamp-2">{t.objective}</p>
+                      {t.errorMessage && (
+                        <p className="text-rose-600 font-medium">{t.errorMessage}</p>
+                      )}
+                      {t.outputEnvelope && (
+                        <div className="pt-1">
+                          <button
+                            onClick={() => setExpandedTaskId(expandedTaskId === t.id ? null : t.id)}
+                            className="text-[11px] font-semibold text-indigo-600 hover:underline cursor-pointer"
+                          >
+                            {expandedTaskId === t.id ? "Hide Output Envelope" : `Inspect Output (${t.outputEnvelope.deliverable_type || "Envelope"})`}
+                          </button>
+                          {expandedTaskId === t.id && (
+                            <div className="mt-2 p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5 text-[11px]">
+                              <div className="font-semibold text-slate-800">{t.outputEnvelope.rationale}</div>
+                              {Array.isArray(t.outputEnvelope.quality_checks) && t.outputEnvelope.quality_checks.length > 0 && (
+                                <div className="flex flex-wrap gap-1">
+                                  {t.outputEnvelope.quality_checks.map((qc: any, idx: number) => (
+                                    <span key={idx} className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                      {qc.check}: {qc.status}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              <pre className="max-h-40 overflow-auto p-2 rounded bg-slate-50 border border-slate-100 text-[10px] text-slate-700">
+                                {JSON.stringify(t.outputEnvelope.deliverable, null, 2)}
+                              </pre>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      ) : tab === "approvals" ? (
+        <div className="space-y-3">
+          {approvals.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center text-sm text-slate-500">
+              No approval requests yet for {activeBrand?.name}.
+            </div>
+          ) : (
+            approvals.map((app) => (
+              <div
+                key={app.id}
+                className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-bold text-slate-900">{app.title}</span>
+                    <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">
+                      {app.objectType} v{app.objectVersion}
+                    </span>
+                    <StatusBadge status={app.status} />
+                  </div>
+                  <p className="text-xs text-slate-600">{app.summary}</p>
+                  {app.decisions?.length > 0 && (
+                    <div className="text-xs text-slate-500">
+                      Decision note: {app.decisions[0].comments || "No comments"}
+                    </div>
+                  )}
+                </div>
+
+                {app.status === "PENDING" && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => setDecisionModal({ approval: app, decision: "APPROVED" })}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                    </button>
+                    <button
+                      onClick={() =>
+                        setDecisionModal({ approval: app, decision: "CHANGES_REQUESTED" })
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-semibold cursor-pointer"
+                    >
+                      Request Changes
+                    </button>
+                    <button
+                      onClick={() => setDecisionModal({ approval: app, decision: "REJECTED" })}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-semibold cursor-pointer"
+                    >
+                      <XCircle className="h-3.5 w-3.5" /> Reject
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      ) : tab === "learning" ? (
+        <div className="space-y-6">
+          {/* Propose Skill Improvement */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Governed Skill Improvement & Versioning
+              </h2>
+              <p className="text-xs text-slate-500">
+                Generate candidate improvements from brand feedback, run fixture evaluations against
+                baselines, require approval, and rollback anytime.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={selectedSkillId}
+                onChange={(e) => setSelectedSkillId(e.target.value)}
+                className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-medium"
+              >
+                {skills.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} (active v{s.activeVersionNumber})
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={createProposal}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Propose Improvement
+              </button>
+            </div>
+          </div>
+
+          {/* Proposals */}
+          {proposals.length > 0 && (
+            <div className="space-y-3">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Improvement Proposals
+              </h3>
+              {proposals.map((p) => (
+                <div
+                  key={p.id}
+                  className="bg-white border border-slate-200 rounded-2xl p-5 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-slate-900">{p.title}</span>
+                      <span className="text-xs text-slate-500">
+                        ({p.skill.name} • v{p.baseVersion} → v{p.candidateVersion})
+                      </span>
+                      <StatusBadge status={p.status} />
+                    </div>
+                    <div className="flex gap-2">
+                      {p.status === "PROPOSED" && (
+                        <button
+                          onClick={() => evaluateSkillProposal(p.id)}
+                          className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          Run Fixture Evaluation
+                        </button>
+                      )}
+                      {p.status === "READY_FOR_APPROVAL" && (
+                        <button
+                          onClick={() => activateSkillProposal(p.id)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          Approve & Activate v{p.candidateVersion}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <p className="text-xs text-slate-600">{p.gapSummary}</p>
+                  {p.evaluationSummary && (
+                    <div className="text-xs p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-2">
+                      <div>
+                        Evaluation Score:{" "}
+                        <strong>{Math.round(p.evaluationSummary.candidateScore * 100)}%</strong> vs
+                        Baseline <strong>{Math.round(p.evaluationSummary.baselineScore * 100)}%</strong>{" "}
+                        ({p.evaluationSummary.passed ? "PASSED" : "FAILED"})
+                      </div>
+                      {Array.isArray(p.evaluationRuns?.[0]?.fixtureResults) && p.evaluationRuns![0].fixtureResults.length > 0 && (
+                        <div className="bg-white rounded-lg border border-emerald-200 overflow-hidden">
+                          <table className="w-full text-left text-[11px]">
+                            <thead className="bg-emerald-50/70 text-emerald-800">
+                              <tr>
+                                <th className="px-2.5 py-1.5">Regression Fixture</th>
+                                <th className="px-2.5 py-1.5">Baseline</th>
+                                <th className="px-2.5 py-1.5">Candidate</th>
+                                <th className="px-2.5 py-1.5">Result</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 text-slate-700">
+                              {p.evaluationRuns![0].fixtureResults.map((fr: any, idx: number) => (
+                                <tr key={idx}>
+                                  <td className="px-2.5 py-1.5 font-medium">{fr.fixtureName || fr.fixtureId}</td>
+                                  <td className="px-2.5 py-1.5">{fr.baselineScore !== undefined ? `${Math.round(fr.baselineScore * 100)}%` : "—"}</td>
+                                  <td className="px-2.5 py-1.5 font-semibold">{fr.candidateScore !== undefined ? `${Math.round(fr.candidateScore * 100)}%` : "—"}</td>
+                                  <td className="px-2.5 py-1.5">{fr.passed ? "PASS" : "FAIL"}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Skills & Rollback Table */}
+          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 font-semibold text-sm text-slate-800">
+              Active Specialist Agents ({agents.length}) & Reusable Skills ({skills.length})
+            </div>
+            <div className="divide-y divide-slate-100">
+              {skills.map((s) => (
+                <div key={s.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-slate-900">{s.name}</span>
+                      <span className="text-[11px] px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">
+                        Active v{s.activeVersionNumber}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5">{s.description}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {s.versions.map((v) => (
+                      <div key={v.id} className="flex items-center gap-1">
+                        <span
+                          className={`text-[11px] px-2 py-1 rounded border ${
+                            v.version === s.activeVersionNumber
+                              ? "bg-emerald-50 border-emerald-200 text-emerald-800 font-bold"
+                              : "bg-slate-50 border-slate-200 text-slate-600"
+                          }`}
+                        >
+                          v{v.version}
+                        </span>
+                        {v.version !== s.activeVersionNumber && (
+                          <button
+                            onClick={() => rollbackSkill(s.id, v.version)}
+                            className="inline-flex items-center gap-0.5 text-[11px] px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium cursor-pointer"
+                            title={`Rollback to v${v.version}`}
+                          >
+                            <RotateCcw className="h-3 w-3" /> Rollback
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 font-semibold text-sm text-slate-800">
+            Immutable Governance Audit Log
+          </div>
+          <div className="divide-y divide-slate-100 text-xs">
+            {auditLogs.map((log) => (
+              <div key={log.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-bold text-slate-900">{log.action}</span>
+                  <span className="text-slate-500 ml-2">
+                    {log.objectType} {log.objectVersion ? `v${log.objectVersion}` : ""}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 text-slate-500">
+                  <StatusBadge status={log.outcome} />
+                  <span>{new Date(log.createdAt).toLocaleString()}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Approval Decision Modal */}
+      {decisionModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleApprovalDecision}
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 shadow-xl space-y-4"
+          >
+            <h3 className="text-base font-bold text-slate-900">
+              Confirm Decision: {decisionModal.decision.replace(/_/g, " ")}
+            </h3>
+            <p className="text-xs text-slate-600">
+              Applies strictly to <strong>{decisionModal.approval.title}</strong> (v
+              {decisionModal.approval.objectVersion}).
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Comments {decisionModal.decision !== "APPROVED" ? "(Required)" : "(Optional)"}
+              </label>
+              <textarea
+                rows={3}
+                required={decisionModal.decision !== "APPROVED"}
+                value={decisionComment}
+                onChange={(e) => setDecisionComment(e.target.value)}
+                placeholder="Explain your approval or requested edits..."
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDecisionModal(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+              >
+                Record Decision
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </AppShell>
+  );
+}
