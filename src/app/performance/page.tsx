@@ -9,6 +9,7 @@ import {
   Loader2,
   Plus,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -106,6 +107,7 @@ export default function PerformancePage() {
     spend: "350",
   });
   const [analyzing, setAnalyzing] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Ad simulation form
   const [simForm, setSimForm] = useState({
@@ -242,6 +244,36 @@ export default function PerformancePage() {
     }
   }
 
+  async function deleteMetric(metricId: string) {
+    if (deletingId) return;
+    setDeletingId(metricId);
+    setError("");
+    try {
+      await apiRequest(`/performance/metrics/${metricId}`, { method: "DELETE" });
+      setBanner("Metric record deleted.");
+      await loadData();
+    } catch (err: any) {
+      setError(err?.message || "Failed to delete metric record.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function deleteSimulation(simulationId: string) {
+    if (deletingId) return;
+    setDeletingId(simulationId);
+    setError("");
+    try {
+      await apiRequest(`/ad-simulations/${simulationId}`, { method: "DELETE" });
+      setBanner("Ad simulation deleted.");
+      await loadData();
+    } catch (err: any) {
+      setError(err?.message || "Failed to delete ad simulation.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   const totals = metrics.reduce(
     (acc, m) => {
       acc.impressions += m.impressions || 0;
@@ -253,6 +285,34 @@ export default function PerformancePage() {
     },
     { impressions: 0, engagements: 0, clicks: 0, leads: 0, spend: 0 }
   );
+
+  const platformChartRows = Object.values(
+    metrics.reduce<
+      Record<
+        string,
+        { platform: string; impressions: number; clicks: number; leads: number; spend: number }
+      >
+    >((acc, m) => {
+      if (!acc[m.platform]) {
+        acc[m.platform] = {
+          platform: m.platform,
+          impressions: 0,
+          clicks: 0,
+          leads: 0,
+          spend: 0,
+        };
+      }
+      acc[m.platform].impressions += m.impressions || 0;
+      acc[m.platform].clicks += m.clicks || 0;
+      acc[m.platform].leads += m.leads || 0;
+      acc[m.platform].spend += m.spend || 0;
+      return acc;
+    }, {})
+  );
+  const maxImpressions = Math.max(1, ...platformChartRows.map((p) => p.impressions));
+  const maxClicks = Math.max(1, ...platformChartRows.map((p) => p.clicks));
+  const maxLeads = Math.max(1, ...platformChartRows.map((p) => p.leads));
+  const maxSpend = Math.max(1, ...platformChartRows.map((p) => p.spend));
 
   return (
     <AppShell
@@ -339,6 +399,69 @@ export default function PerformancePage() {
             ))}
           </div>
 
+          {/* Platform Breakdown Charts */}
+          {platformChartRows.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Channel Performance Breakdown</h2>
+                  <p className="text-xs text-slate-500">
+                    Comparative visualization across imported platforms (Impressions, Clicks, Leads &amp; Spend)
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-600">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-indigo-600" /> Impressions
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-sky-500" /> Clicks
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /> Leads
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-amber-500" /> Spend
+                  </span>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {platformChartRows.map((row) => {
+                  const ctr = row.impressions > 0 ? ((row.clicks / row.impressions) * 100).toFixed(2) : "—";
+                  const cpl = row.leads > 0 && row.spend > 0 ? `$${(row.spend / row.leads).toFixed(2)}` : "—";
+                  return (
+                    <div key={row.platform} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-900">{row.platform}</span>
+                        <span className="text-[11px] text-slate-500 font-medium">
+                          CTR: <strong>{ctr}{ctr !== "—" ? "%" : ""}</strong> • CPL: <strong>{cpl}</strong>
+                        </span>
+                      </div>
+                      {[
+                        { label: "Impressions", value: row.impressions.toLocaleString(), pct: (row.impressions / maxImpressions) * 100, color: "bg-indigo-600" },
+                        { label: "Clicks", value: row.clicks.toLocaleString(), pct: (row.clicks / maxClicks) * 100, color: "bg-sky-500" },
+                        { label: "Leads", value: row.leads.toLocaleString(), pct: (row.leads / maxLeads) * 100, color: "bg-emerald-500" },
+                        { label: "Spend", value: `$${row.spend.toLocaleString()}`, pct: (row.spend / maxSpend) * 100, color: "bg-amber-500" },
+                      ].map((bar) => (
+                        <div key={bar.label} className="space-y-1">
+                          <div className="flex justify-between text-[11px] text-slate-600">
+                            <span>{bar.label}</span>
+                            <span className="font-semibold text-slate-800">{bar.value}</span>
+                          </div>
+                          <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+                            <div
+                              className={`h-2 rounded-full ${bar.color} transition-all`}
+                              style={{ width: `${Math.max(bar.pct, bar.pct > 0 ? 4 : 0)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Analyst Insights */}
           {insights.length > 0 && (
             <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
@@ -409,6 +532,7 @@ export default function PerformancePage() {
                       <th className="px-4 py-3">Leads</th>
                       <th className="px-4 py-3">Spend</th>
                       <th className="px-4 py-3">CPL</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -423,6 +547,16 @@ export default function PerformancePage() {
                         <td className="px-4 py-3">{m.leads ?? "—"}</td>
                         <td className="px-4 py-3">{m.spend !== null && m.spend !== undefined ? `$${m.spend}` : "—"}</td>
                         <td className="px-4 py-3">{m.derivedCpl !== null && m.derivedCpl !== undefined ? `$${m.derivedCpl}` : "—"}</td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            onClick={() => deleteMetric(m.id)}
+                            disabled={deletingId === m.id}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[11px] font-semibold text-rose-700 disabled:opacity-50 cursor-pointer"
+                            title="Delete metric record"
+                          >
+                            <Trash2 className="h-3 w-3" /> Delete
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -581,7 +715,16 @@ export default function PerformancePage() {
                         Objective: {sim.objective} • {sim.geography} • Daily: {sim.currency} {sim.dailyBudget}
                       </div>
                     </div>
-                    <StatusBadge status={sim.confidence} />
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={sim.confidence} />
+                      <button
+                        onClick={() => deleteSimulation(sim.id)}
+                        disabled={deletingId === sim.id}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[11px] font-semibold text-rose-700 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" /> Delete
+                      </button>
+                    </div>
                   </div>
 
                   {/* Low / Base / High Scenarios */}

@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Calendar, Edit3, Loader2, Megaphone, MessageSquarePlus, Plus, Send, Sparkles } from "lucide-react";
+import { Calendar, Edit3, Loader2, Megaphone, MessageSquarePlus, Plus, Send, Sparkles, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { apiRequest } from "@/lib/api";
@@ -58,10 +58,14 @@ export default function CampaignsPage() {
   const [form, setForm] = useState({
     name: "",
     objective: "",
+    audience: "",
+    offerCta: "",
     channels: ["LINKEDIN", "INSTAGRAM"] as string[],
     optionalBudget: "",
     generateWithAi: true,
   });
+  const [creating, setCreating] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
 
@@ -100,7 +104,8 @@ export default function CampaignsPage() {
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand) return;
+    if (!activeBrand || creating) return;
+    setCreating(true);
     setError("");
     setBanner("");
     try {
@@ -110,13 +115,23 @@ export default function CampaignsPage() {
           generateWithAi: form.generateWithAi,
           name: form.name || undefined,
           objective: form.objective,
+          audience: form.audience || undefined,
+          offerCta: form.offerCta || undefined,
           channels: form.channels,
           optionalBudget: form.optionalBudget ? Number(form.optionalBudget) : null,
           submitForApproval: !form.generateWithAi,
         },
       });
       setCreateOpen(false);
-      setForm({ name: "", objective: "", channels: ["LINKEDIN", "INSTAGRAM"], optionalBudget: "", generateWithAi: true });
+      setForm({
+        name: "",
+        objective: "",
+        audience: "",
+        offerCta: "",
+        channels: ["LINKEDIN", "INSTAGRAM"],
+        optionalBudget: "",
+        generateWithAi: true,
+      });
       if (form.generateWithAi) {
         setBanner("Campaign Planner & Content Creator agents started! Refreshing in a few seconds...");
         setTimeout(() => {
@@ -129,6 +144,27 @@ export default function CampaignsPage() {
       }
     } catch (err: any) {
       setError(err?.message || "Failed to create campaign.");
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function deleteCampaign(campaignId: string) {
+    if (deletingId) return;
+    setDeletingId(campaignId);
+    setError("");
+    try {
+      await apiRequest(`/campaigns/${campaignId}`, { method: "DELETE" });
+      if (selectedId === campaignId) {
+        setSelectedId(null);
+      }
+      setBanner("Campaign deleted.");
+      await loadCampaigns();
+      await refreshWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to delete campaign.");
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -401,6 +437,13 @@ export default function CampaignsPage() {
                   >
                     Open Content Studio
                   </Link>
+                  <button
+                    onClick={() => deleteCampaign(activeCampaign.id)}
+                    disabled={deletingId === activeCampaign.id}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-semibold text-rose-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                  </button>
                 </div>
               </div>
 
@@ -555,6 +598,30 @@ export default function CampaignsPage() {
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
               />
             </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Target Audience (optional)
+                </label>
+                <input
+                  value={form.audience}
+                  onChange={(e) => setForm({ ...form, audience: e.target.value })}
+                  placeholder="e.g., Operations & Growth leaders"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Offer & CTA (optional)
+                </label>
+                <input
+                  value={form.offerCta}
+                  onChange={(e) => setForm({ ...form, offerCta: e.target.value })}
+                  placeholder="e.g., Book a tailored 20-min demo"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </div>
+            </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">Channels</label>
               <div className="flex flex-wrap gap-2">
@@ -592,8 +659,10 @@ export default function CampaignsPage() {
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                disabled={creating}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
               >
+                {creating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 Create Campaign
               </button>
             </div>

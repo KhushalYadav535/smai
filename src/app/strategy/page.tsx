@@ -10,6 +10,7 @@ import {
   Plus,
   Send,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -202,6 +203,18 @@ export default function StrategyPage() {
     }
   }
 
+  async function deleteStrategy(strategyId: string) {
+    setError("");
+    try {
+      await apiRequest(`/strategies/${strategyId}`, { method: "DELETE" });
+      setBanner("Marketing strategy deleted.");
+      await loadStrategies();
+      await refreshWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to delete strategy.");
+    }
+  }
+
   async function submitForApproval() {
     if (!activeStrategy) return;
     setError("");
@@ -385,6 +398,12 @@ export default function StrategyPage() {
                   >
                     <MessageSquarePlus className="h-3.5 w-3.5" />
                     Feedback
+                  </button>
+                  <button
+                    onClick={() => deleteStrategy(activeStrategy.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Delete
                   </button>
                 </div>
               </div>

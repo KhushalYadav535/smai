@@ -114,6 +114,7 @@ export default function BrandsPage() {
   const [socialForm, setSocialForm] = useState({ platform: "LINKEDIN", accountHandle: "", displayName: "" });
   const [inviteForm, setInviteForm] = useState({ name: "", email: "", password: "", role: "OPERATOR" });
 
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
 
@@ -529,6 +530,67 @@ export default function BrandsPage() {
     }
   }
 
+  async function deleteFact(factId: string) {
+    if (deletingId) return;
+    setDeletingId(factId);
+    setError("");
+    try {
+      await apiRequest(`/brain/facts/${factId}`, { method: "DELETE" });
+      setBanner("Brain fact deleted.");
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to delete fact.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function deleteDocument(docId: string) {
+    if (deletingId) return;
+    setDeletingId(docId);
+    setError("");
+    try {
+      await apiRequest(`/knowledge/documents/${docId}`, { method: "DELETE" });
+      setBanner("Knowledge document deleted.");
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to delete document.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function deleteResearchJob(jobId: string) {
+    if (deletingId) return;
+    setDeletingId(jobId);
+    setError("");
+    try {
+      await apiRequest(`/research-jobs/${jobId}`, { method: "DELETE" });
+      setBanner("Research job deleted.");
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to delete research job.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function deleteBrand(brand: { id: string; name: string }) {
+    if (deletingId) return;
+    setDeletingId(brand.id);
+    setError("");
+    try {
+      await apiRequest(`/brands/${brand.id}`, { method: "DELETE" });
+      await refreshWorkspace();
+      await loadBrandWorkspace();
+      setBanner(`Deleted brand "${brand.name}".`);
+    } catch (err: any) {
+      setError(err?.message || "Failed to delete brand.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   return (
     <AppShell
       title="Business & Brands"
@@ -641,6 +703,14 @@ export default function BrandsPage() {
                     >
                       <Edit3 className="h-3 w-3" /> Edit
                     </button>
+                    <button
+                      onClick={() => deleteFact(f.id)}
+                      disabled={deletingId === f.id}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                      title="Delete Fact"
+                    >
+                      <Trash2 className="h-3 w-3" /> Delete
+                    </button>
                     <StatusBadge status={f.provenance} />
                   </div>
                 </div>
@@ -749,7 +819,16 @@ export default function BrandsPage() {
                     <Link2 className="h-4 w-4 text-slate-400" />
                     <span className="font-bold text-sm text-slate-900">{doc.title}</span>
                   </div>
-                  <StatusBadge status={doc.extractionStatus} />
+                  <div className="flex items-center gap-2">
+                    <StatusBadge status={doc.extractionStatus} />
+                    <button
+                      onClick={() => deleteDocument(doc.id)}
+                      disabled={deletingId === doc.id}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Trash2 className="h-3 w-3" /> Delete
+                    </button>
+                  </div>
                 </div>
                 {doc.errorMessage && (
                   <p className="text-xs text-rose-600">{doc.errorMessage}</p>
@@ -884,7 +963,16 @@ export default function BrandsPage() {
                 <div key={job.id} className="bg-white border border-slate-200 rounded-2xl p-4 text-xs space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-slate-900">{job.question}</span>
-                    <StatusBadge status={job.status} />
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={job.status} />
+                      <button
+                        onClick={() => deleteResearchJob(job.id)}
+                        disabled={deletingId === job.id}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" /> Delete
+                      </button>
+                    </div>
                   </div>
                   {job.blockedReason && (
                     <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700">
@@ -942,6 +1030,14 @@ export default function BrandsPage() {
                           title="Edit Brand"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={() => deleteBrand(br)}
+                          disabled={deletingId === br.id}
+                          className="text-xs text-rose-500 hover:text-rose-700 disabled:opacity-50 cursor-pointer"
+                          title="Delete Brand"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
                         </button>
                         {activeBrand?.id === br.id ? (
                           <StatusBadge status="ACTIVE" />

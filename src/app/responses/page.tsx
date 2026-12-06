@@ -9,6 +9,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -124,6 +125,15 @@ export default function ResponsesPage() {
     setTimeout(() => setCopiedId(null), 1500);
   }
 
+  async function deleteInteraction(id: string) {
+    try {
+      await apiRequest(`/interactions/${id}`, { method: "DELETE" });
+      await loadInteractions();
+    } catch (err: any) {
+      setError(err?.message || "Failed to delete interaction.");
+    }
+  }
+
   return (
     <AppShell
       title="Response Management"
@@ -194,6 +204,13 @@ export default function ResponsesPage() {
                 <div className="flex items-center gap-2">
                   <StatusBadge status={item.sentiment} />
                   <StatusBadge status={item.status} />
+                  <button
+                    onClick={() => deleteInteraction(item.id)}
+                    className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                    title="Delete interaction"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
 

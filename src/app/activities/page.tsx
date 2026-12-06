@@ -13,6 +13,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   XCircle,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -106,6 +107,12 @@ export default function ActivitiesPage() {
   const [decisionComment, setDecisionComment] = useState("");
   const [selectedSkillId, setSelectedSkillId] = useState("");
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
+  const [deciding, setDeciding] = useState(false);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
+  const [proposing, setProposing] = useState(false);
+  const [evaluatingId, setEvaluatingId] = useState<string | null>(null);
+  const [activatingId, setActivatingId] = useState<string | null>(null);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
 
@@ -151,7 +158,8 @@ export default function ActivitiesPage() {
 
   async function handleApprovalDecision(e: React.FormEvent) {
     e.preventDefault();
-    if (!decisionModal) return;
+    if (!decisionModal || deciding) return;
+    setDeciding(true);
     setError("");
     try {
       await apiRequest(`/approvals/${decisionModal.approval.id}/decision`, {
@@ -170,16 +178,39 @@ export default function ActivitiesPage() {
       await refreshWorkspace();
     } catch (err: any) {
       setError(err?.message || "Approval decision failed.");
+    } finally {
+      setDeciding(false);
+    }
+  }
+
+  async function withdrawApproval(approvalId: string) {
+    if (withdrawingId) return;
+    setWithdrawingId(approvalId);
+    setError("");
+    try {
+      await apiRequest(`/approvals/${approvalId}`, { method: "DELETE" });
+      setBanner("Pending approval withdrawn.");
+      await loadAll();
+      await refreshWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Could not withdraw approval.");
+    } finally {
+      setWithdrawingId(null);
     }
   }
 
   async function retryWorkflow(id: string) {
+    if (retryingId) return;
+    setRetryingId(id);
+    setError("");
     try {
       await apiRequest(`/activities/${id}/retry`, { method: "POST" });
       setBanner("Workflow retry queued safely without duplicating completed steps.");
       setTimeout(loadAll, 2500);
     } catch (err: any) {
       setError(err?.message || "Retry failed.");
+    } finally {
+      setRetryingId(null);
     }
   }
 
@@ -193,7 +224,8 @@ export default function ActivitiesPage() {
   }
 
   async function createProposal() {
-    if (!selectedSkillId || !activeBrand) return;
+    if (!selectedSkillId || !activeBrand || proposing) return;
+    setProposing(true);
     setError("");
     try {
       await apiRequest("/learning/proposals", {
@@ -204,10 +236,15 @@ export default function ActivitiesPage() {
       await loadAll();
     } catch (err: any) {
       setError(err?.message || "Could not create proposal.");
+    } finally {
+      setProposing(false);
     }
   }
 
   async function evaluateSkillProposal(proposalId: string) {
+    if (evaluatingId) return;
+    setEvaluatingId(proposalId);
+    setError("");
     try {
       await apiRequest(`/learning/proposals/${proposalId}/evaluate`, { method: "POST" });
       setBanner("Evaluated candidate against regression fixtures and baseline.");
@@ -215,10 +252,15 @@ export default function ActivitiesPage() {
       await refreshWorkspace();
     } catch (err: any) {
       setError(err?.message || "Evaluation failed.");
+    } finally {
+      setEvaluatingId(null);
     }
   }
 
   async function activateSkillProposal(proposalId: string) {
+    if (activatingId) return;
+    setActivatingId(proposalId);
+    setError("");
     try {
       await apiRequest(`/learning/proposals/${proposalId}/approve`, { method: "POST" });
       setBanner("Candidate skill version approved and activated.");
@@ -226,6 +268,8 @@ export default function ActivitiesPage() {
       await refreshWorkspace();
     } catch (err: any) {
       setError(err?.message || "Activation failed.");
+    } finally {
+      setActivatingId(null);
     }
   }
 
@@ -358,8 +402,10 @@ export default function ActivitiesPage() {
                     {["FAILED", "BLOCKED"].includes(act.status) && (
                       <button
                         onClick={() => retryWorkflow(act.id)}
-                        className="px-2.5 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold cursor-pointer"
+                        disabled={retryingId === act.id}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                       >
+                        {retryingId === act.id && <Loader2 className="h-3 w-3 animate-spin" />}
                         Retry Failed Step
                       </button>
                     )}
@@ -490,6 +536,14 @@ export default function ActivitiesPage() {
                     >
                       <XCircle className="h-3.5 w-3.5" /> Reject
                     </button>
+                    <button
+                      onClick={() => withdrawApproval(app.id)}
+                      disabled={withdrawingId === app.id}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                      title="Withdraw stale or duplicate pending approval"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Dismiss
+                    </button>
                   </div>
                 )}
               </div>
@@ -523,10 +577,11 @@ export default function ActivitiesPage() {
               </select>
               <button
                 onClick={createProposal}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                disabled={proposing || !selectedSkillId}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                Propose Improvement
+                {proposing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                {proposing ? "Generating..." : "Propose Improvement"}
               </button>
             </div>
           </div>
@@ -554,16 +609,20 @@ export default function ActivitiesPage() {
                       {p.status === "PROPOSED" && (
                         <button
                           onClick={() => evaluateSkillProposal(p.id)}
-                          className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                          disabled={evaluatingId === p.id}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                         >
+                          {evaluatingId === p.id && <Loader2 className="h-3 w-3 animate-spin" />}
                           Run Fixture Evaluation
                         </button>
                       )}
                       {p.status === "READY_FOR_APPROVAL" && (
                         <button
                           onClick={() => activateSkillProposal(p.id)}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                          disabled={activatingId === p.id}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                         >
+                          {activatingId === p.id && <Loader2 className="h-3 w-3 animate-spin" />}
                           Approve & Activate v{p.candidateVersion}
                         </button>
                       )}
@@ -629,15 +688,16 @@ export default function ActivitiesPage() {
                   <div className="flex flex-wrap gap-1.5">
                     {s.versions.map((v) => (
                       <div key={v.id} className="flex items-center gap-1">
-                        <span
-                          className={`text-[11px] px-2 py-1 rounded border ${
-                            v.version === s.activeVersionNumber
-                              ? "bg-emerald-50 border-emerald-200 text-emerald-800 font-bold"
-                              : "bg-slate-50 border-slate-200 text-slate-600"
-                          }`}
-                        >
-                          v{v.version}
-                        </span>
+                      <span
+                        className={`text-[11px] px-2 py-1 rounded border ${
+                          v.version === s.activeVersionNumber
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-800 font-bold"
+                            : "bg-slate-50 border-slate-200 text-slate-600"
+                        }`}
+                      >
+                        v{v.version}
+                        {typeof v.evalScore === "number" ? ` · ${Math.round(v.evalScore * 100)}%` : ""}
+                      </span>
                         {v.version !== s.activeVersionNumber && (
                           <button
                             onClick={() => rollbackSkill(s.id, v.version)}
@@ -716,9 +776,11 @@ export default function ActivitiesPage() {
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                disabled={deciding}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
               >
-                Record Decision
+                {deciding && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {deciding ? "Recording..." : "Record Decision"}
               </button>
             </div>
           </form>

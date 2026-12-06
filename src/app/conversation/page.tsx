@@ -68,6 +68,7 @@ export default function ConversationPage() {
   const [attachmentNames, setAttachmentNames] = useState<string[]>([]);
   const [error, setError] = useState("");
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadConversations = useCallback(async () => {
     if (!activeBrand) return;
@@ -179,7 +180,7 @@ export default function ConversationPage() {
   }
 
   async function sendMessage(textToSend?: string, skipClarification = false) {
-    if (!activeBrand) return;
+    if (!activeBrand || sending) return;
     const message = (textToSend ?? inputText).trim();
     if (!message) return;
 
@@ -196,8 +197,14 @@ export default function ConversationPage() {
         setActiveConvId(convId);
       }
 
+      const idempotencyKey =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `${convId}_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+
       await apiRequest(`/conversations/${convId}/messages`, {
         method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
         body: {
           message,
           attachment_ids: attachmentIds,
@@ -542,6 +549,23 @@ export default function ConversationPage() {
                 </div>
               );
             })}
+            {(sending || activeRunningWorkflow) && (
+              <div className="flex items-start">
+                <div className="rounded-2xl px-4 py-3 bg-indigo-50 border border-indigo-200 text-xs text-indigo-800 flex items-center gap-2.5">
+                  <Loader2 className="h-4 w-4 animate-spin text-indigo-600 shrink-0" />
+                  <div>
+                    <div className="font-semibold">
+                      {sending
+                        ? "Sending request to Agency Manager..."
+                        : `Working: ${activeRunningWorkflow?.currentStep || "Executing specialist agents"} (${activeRunningWorkflow?.progressPct || 0}%)`}
+                    </div>
+                    <div className="text-[11px] text-indigo-600/80 mt-0.5">
+                      Results will appear automatically when ready.
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
             <div ref={bottomRef} />
           </div>
 
@@ -567,23 +591,28 @@ export default function ConversationPage() {
               }}
               className="flex items-end gap-2.5"
             >
-              <label
-                className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 cursor-pointer transition-colors shrink-0"
+              <input
+                ref={fileInputRef}
+                type="file"
+                className="hidden"
+                accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.md,.csv"
+                onChange={handleAttachmentUpload}
+                disabled={uploading}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploading}
+                className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 cursor-pointer transition-colors shrink-0 h-[44px]"
                 title="Attach image or document (PNG, JPG, WebP, PDF, TXT)"
+                aria-label="Attach image or document"
               >
                 {uploading ? (
                   <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
                 ) : (
                   <Paperclip className="h-4 w-4" />
                 )}
-                <input
-                  type="file"
-                  className="hidden"
-                  accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.md,.csv"
-                  onChange={handleAttachmentUpload}
-                  disabled={uploading}
-                />
-              </label>
+              </button>
 
               <textarea
                 rows={2}

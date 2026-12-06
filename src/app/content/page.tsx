@@ -11,6 +11,7 @@ import {
   Plus,
   Send,
   Sparkles,
+  Trash2,
   Upload,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -96,6 +97,10 @@ export default function ContentStudioPage() {
   const [editCta, setEditCta] = useState("");
   const [editSchedule, setEditSchedule] = useState("");
   const [editVariants, setEditVariants] = useState<any[]>([]);
+  const [autoAdaptVariants, setAutoAdaptVariants] = useState(true);
+  const [variantsEditedManually, setVariantsEditedManually] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [exportPreview, setExportPreview] = useState<any>(null);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
@@ -214,14 +219,22 @@ export default function ContentStudioPage() {
 
   async function saveEdit(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeItem) return;
+    if (!activeItem || savingEdit) return;
+    setSavingEdit(true);
+    setError("");
+    const shouldAutoSyncVariants = autoAdaptVariants && !variantsEditedManually;
     try {
       const res = await apiRequest<{ contentItem: ContentItem }>(`/content/${activeItem.id}`, {
         method: "PATCH",
         body: {
           coreCopy: editCopy,
           cta: editCta,
-          platformVariants: editVariants.length ? editVariants : undefined,
+          syncVariantsFromCore: shouldAutoSyncVariants,
+          platformVariants: shouldAutoSyncVariants
+            ? undefined
+            : editVariants.length
+              ? editVariants
+              : undefined,
           scheduledFor: editSchedule || null,
           expectedVersion: activeItem.currentVersion,
         },
@@ -231,8 +244,61 @@ export default function ContentStudioPage() {
         `Saved version v${res.contentItem.currentVersion} (${res.contentItem.status}). Edited approved content requires fresh approval.`
       );
       await loadContent();
+      await refreshWorkspace();
     } catch (err: any) {
       setError(err?.message || "Update failed.");
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function deleteContentItem(contentId: string) {
+    if (deletingId) return;
+    setDeletingId(contentId);
+    setError("");
+    try {
+      await apiRequest(`/content/${contentId}`, { method: "DELETE" });
+      if (selectedId === contentId) {
+        setSelectedId(null);
+        setSelectedVer(null);
+      }
+      setBanner("Content item deleted.");
+      await loadContent();
+      await refreshWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to delete content item.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function deleteContentPlan(planId: string) {
+    if (deletingId) return;
+    setDeletingId(planId);
+    setError("");
+    try {
+      await apiRequest(`/content-plans/${planId}`, { method: "DELETE" });
+      setBanner("Content plan deleted.");
+      await loadContent();
+    } catch (err: any) {
+      setError(err?.message || "Failed to delete content plan.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function deleteAsset(assetId: string) {
+    if (deletingId) return;
+    setDeletingId(assetId);
+    setError("");
+    try {
+      await apiRequest(`/assets/${assetId}`, { method: "DELETE" });
+      setBanner("Creative asset deleted.");
+      await loadContent();
+    } catch (err: any) {
+      setError(err?.message || "Failed to delete asset.");
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -438,14 +504,23 @@ export default function ContentStudioPage() {
                       </div>
                     )}
                   </div>
-                  {asset.aiMetadata && !asset.aiMetadata.confirmed && (
+                  <div className="flex items-center gap-2 pt-1">
+                    {asset.aiMetadata && !asset.aiMetadata.confirmed && (
+                      <button
+                        onClick={() => confirmAssetMetadata(asset.id)}
+                        className="flex-1 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-semibold cursor-pointer"
+                      >
+                        Confirm AI Caption & Tags
+                      </button>
+                    )}
                     <button
-                      onClick={() => confirmAssetMetadata(asset.id)}
-                      className="w-full py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-semibold cursor-pointer"
+                      onClick={() => deleteAsset(asset.id)}
+                      disabled={deletingId === asset.id}
+                      className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-semibold disabled:opacity-50 cursor-pointer"
                     >
-                      Confirm AI Caption & Tags
+                      <Trash2 className="h-3.5 w-3.5" /> Delete
                     </button>
-                  )}
+                  </div>
                 </div>
               </div>
             ))}
@@ -495,7 +570,16 @@ export default function ContentStudioPage() {
                       <h3 className="text-base font-bold text-slate-900">{plan.title}</h3>
                       <p className="text-xs text-slate-500">Cadence: {plan.cadencePerWeek} posts/week • {plan.rationale}</p>
                     </div>
-                    <StatusBadge status={plan.status} />
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={plan.status} />
+                      <button
+                        onClick={() => deleteContentPlan(plan.id)}
+                        disabled={deletingId === plan.id}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[11px] font-semibold text-rose-700 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" /> Delete
+                      </button>
+                    </div>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     {(plan.calendarItems || []).map((slot: any, idx: number) => (
@@ -666,6 +750,8 @@ export default function ContentStudioPage() {
                       setEditCta(activeVersion.cta || "");
                       setEditSchedule(activeItem.scheduledFor ? activeItem.scheduledFor.slice(0, 10) : "");
                       setEditVariants((activeVersion.platformVariants || []).map((v) => ({ ...v })));
+                      setAutoAdaptVariants(true);
+                      setVariantsEditedManually(false);
                       setEditing(true);
                     }}
                     className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
@@ -690,6 +776,13 @@ export default function ContentStudioPage() {
                       <Download className="h-3.5 w-3.5" /> Export Ready Package
                     </button>
                   )}
+                  <button
+                    onClick={() => deleteContentItem(activeItem.id)}
+                    disabled={deletingId === activeItem.id}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-semibold text-rose-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                  </button>
                 </div>
               </div>
 
@@ -722,7 +815,26 @@ export default function ContentStudioPage() {
                   </div>
                   {editVariants.length > 0 && (
                     <div className="space-y-2.5 pt-2 border-t border-slate-200">
-                      <div className="text-xs font-bold text-slate-700">Platform Variant Copy</div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-xs font-bold text-slate-700">Platform Variant Copy</div>
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={autoAdaptVariants && !variantsEditedManually}
+                            onChange={(e) => {
+                              setAutoAdaptVariants(e.target.checked);
+                              if (e.target.checked) setVariantsEditedManually(false);
+                            }}
+                            className="rounded border-slate-300 text-indigo-600"
+                          />
+                          Auto-sync variants from Core Copy
+                        </label>
+                      </div>
+                      {autoAdaptVariants && !variantsEditedManually && (
+                        <p className="text-[11px] text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-2.5 py-1.5">
+                          Platform variants will automatically refresh to match your updated Core Copy and CTA on save. Edit any variant box below to override manually.
+                        </p>
+                      )}
                       {editVariants.map((pv, idx) => {
                         const max = CHAR_LIMITS[pv.platform] || 3000;
                         return (
@@ -734,11 +846,13 @@ export default function ContentStudioPage() {
                             <textarea
                               rows={2}
                               value={pv.copy}
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                setVariantsEditedManually(true);
+                                setAutoAdaptVariants(false);
                                 setEditVariants((prev) =>
                                   prev.map((item, j) => (j === idx ? { ...item, copy: e.target.value } : item))
-                                )
-                              }
+                                );
+                              }}
                               className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
                             />
                           </div>
@@ -749,14 +863,17 @@ export default function ContentStudioPage() {
                   <div className="flex gap-2">
                     <button
                       type="submit"
-                      className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                      disabled={savingEdit}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                     >
+                      {savingEdit && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                       Save Version
                     </button>
                     <button
                       type="button"
                       onClick={() => setEditing(false)}
-                      className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+                      disabled={savingEdit}
+                      className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 disabled:opacity-50 cursor-pointer"
                     >
                       Cancel
                     </button>
