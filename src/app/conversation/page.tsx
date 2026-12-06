@@ -115,7 +115,12 @@ export default function ConversationPage() {
   }, []);
 
   useEffect(() => {
+    setConversations([]);
     setActiveConvId(null);
+    setMessages([]);
+    setWorkflows([]);
+    setLoadingThreads(true);
+    setError("");
     loadConversations();
   }, [activeBrand?.id, loadConversations]);
 
@@ -181,13 +186,14 @@ export default function ConversationPage() {
   }
 
   async function archiveConversation(convId: string) {
+    setError("");
     try {
-      await apiRequest(`/conversations/${convId}`, { method: "PATCH", body: { status: "ARCHIVED" } });
       if (activeConvId === convId) {
         setActiveConvId(null);
         setMessages([]);
         setWorkflows([]);
       }
+      await apiRequest(`/conversations/${convId}`, { method: "PATCH", body: { status: "ARCHIVED" } });
       await loadConversations();
     } catch (err: any) {
       setError(err?.message || "Could not archive conversation.");

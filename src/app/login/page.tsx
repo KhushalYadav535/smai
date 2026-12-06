@@ -14,29 +14,43 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function signInWithCredentials(loginEmail: string, loginPassword: string) {
     setError("");
-    setSubmitting(true);
     try {
       const res = await apiRequest<{ token: string }>("/auth/login", {
         method: "POST",
-        body: { email, password },
+        body: { email: loginEmail, password: loginPassword },
       });
       setStoredToken(res.token);
       await refreshWorkspace();
       router.replace("/conversation");
     } catch (err: any) {
       setError(err?.message || "Failed to sign in.");
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await signInWithCredentials(email, password);
     } finally {
       setSubmitting(false);
     }
   }
 
-  function fillDemoCredentials() {
+  async function handleDemoSignIn() {
+    if (demoLoading || submitting) return;
     setEmail("owner@acmeagency.demo");
     setPassword("DemoPass123!");
+    setDemoLoading(true);
+    try {
+      await signInWithCredentials("owner@acmeagency.demo", "DemoPass123!");
+    } finally {
+      setDemoLoading(false);
+    }
   }
 
   return (
@@ -100,10 +114,11 @@ export default function LoginPage() {
         <div className="mt-5 pt-5 border-t border-slate-200 space-y-3">
           <button
             type="button"
-            onClick={fillDemoCredentials}
-            className="w-full py-2 px-3 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition-colors cursor-pointer"
+            onClick={handleDemoSignIn}
+            disabled={demoLoading || submitting}
+            className="w-full py-2 px-3 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-60 text-indigo-700 text-xs font-semibold transition-colors cursor-pointer"
           >
-            Use Demo Workspace (Acme Growth Group)
+            {demoLoading ? "Signing in to Demo Workspace..." : "Use Demo Workspace (Acme Growth Group)"}
           </button>
 
           <div className="flex items-center justify-between text-xs text-slate-500">

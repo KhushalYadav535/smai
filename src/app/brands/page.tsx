@@ -459,6 +459,12 @@ export default function BrandsPage() {
 
   async function toggleBrandAccess(userId: string, hasAccess: boolean) {
     if (!activeBrand || deletingId) return;
+    if (!hasAccess && brandMembers.length === 0) {
+      const confirmed = window.confirm(
+        `Restricting "${activeBrand.name}" to selected operators means other non-Admin operators will no longer see it (Workspace Owners and Admins retain full access). Continue?`
+      );
+      if (!confirmed) return;
+    }
     setDeletingId(userId);
     setError("");
     try {
@@ -601,12 +607,34 @@ export default function BrandsPage() {
     setDeletingId(brand.id);
     setError("");
     try {
+      const wasActiveBrand = brand.id === activeBrand?.id;
       await apiRequest(`/brands/${brand.id}`, { method: "DELETE" });
       await refreshWorkspace();
-      await loadBrandWorkspace();
+      if (!wasActiveBrand) {
+        await loadBrandWorkspace();
+      }
       setBanner(`Deleted brand "${brand.name}".`);
     } catch (err: any) {
       setError(err?.message || "Failed to delete brand.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function deleteBusiness(biz: { id: string; name: string; brands?: any[] }) {
+    if (deletingId) return;
+    setDeletingId(biz.id);
+    setError("");
+    try {
+      const includesActiveBrand = (biz.brands || []).some((b) => b.id === activeBrand?.id);
+      await apiRequest(`/businesses/${biz.id}`, { method: "DELETE" });
+      await refreshWorkspace();
+      if (!includesActiveBrand) {
+        await loadBrandWorkspace();
+      }
+      setBanner(`Deleted business "${biz.name}".`);
+    } catch (err: any) {
+      setError(err?.message || "Failed to delete business.");
     } finally {
       setDeletingId(null);
     }
@@ -1025,12 +1053,22 @@ export default function BrandsPage() {
                     {biz.industry || "Business"} • {biz.geography || "Global"}
                   </p>
                 </div>
-                <button
-                  onClick={() => setEditBizTarget({ ...biz })}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  <Edit3 className="h-3 w-3" /> Edit Business
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setEditBizTarget({ ...biz })}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Edit3 className="h-3 w-3" /> Edit Business
+                  </button>
+                  <button
+                    onClick={() => deleteBusiness(biz)}
+                    disabled={businesses.length <= 1 || deletingId === biz.id}
+                    title={businesses.length <= 1 ? "Cannot delete the only active business" : `Delete ${biz.name}`}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <Trash2 className="h-3 w-3" /> Delete Business
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {biz.brands.map((br: any) => (

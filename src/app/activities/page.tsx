@@ -66,7 +66,7 @@ interface SkillItem {
   description: string;
   ownerAgentCode: string;
   activeVersionNumber: number;
-  versions: Array<{ id: string; version: number; status: string; evalScore?: number; instructions: string }>;
+  versions: Array<{ id: string; version: number; status: string; evalScore?: number; evalDetails?: Record<string, any> | null; instructions: string }>;
 }
 
 interface ProposalItem {
@@ -644,16 +644,14 @@ export default function ActivitiesPage() {
                           Approve & Activate v{p.candidateVersion}
                         </button>
                       )}
-                      {p.status !== "ACTIVATED" && (
-                        <button
-                          onClick={() => withdrawSkillProposal(p.id)}
-                          disabled={withdrawingId === p.id}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold disabled:opacity-50 cursor-pointer"
-                          title="Withdraw or remove proposal"
-                        >
-                          <Trash2 className="h-3 w-3" /> Remove
-                        </button>
-                      )}
+                      <button
+                        onClick={() => withdrawSkillProposal(p.id)}
+                        disabled={withdrawingId === p.id}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                        title={p.status === "ACTIVATED" ? "Delete proposal record (keeps active skill version)" : "Withdraw or remove proposal"}
+                      >
+                        <Trash2 className="h-3 w-3" /> Remove
+                      </button>
                     </div>
                   </div>
                   <p className="text-xs text-slate-600">{p.gapSummary}</p>
@@ -728,7 +726,11 @@ export default function ActivitiesPage() {
                         }`}
                       >
                         v{v.version}
-                        {typeof v.evalScore === "number" ? ` · ${Math.round(v.evalScore * 100)}%` : ""}
+                        {v.evalDetails?.seededBaseline || (v.version === 1 && !v.evalDetails?.evaluatedAt)
+                          ? " · Baseline"
+                          : typeof v.evalScore === "number"
+                            ? ` · ${Math.round(v.evalScore * 100)}%`
+                            : ""}
                       </span>
                         {v.version !== s.activeVersionNumber && (
                           <button

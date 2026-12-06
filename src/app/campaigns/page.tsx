@@ -105,11 +105,14 @@ export default function CampaignsPage() {
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     if (!activeBrand || creating) return;
+    const brandIdAtLaunch = activeBrand.id;
+    const prevCount = campaigns.length;
+    const isAi = form.generateWithAi;
     setCreating(true);
     setError("");
     setBanner("");
     try {
-      await apiRequest(`/brands/${activeBrand.id}/campaigns`, {
+      await apiRequest(`/brands/${brandIdAtLaunch}/campaigns`, {
         method: "POST",
         body: {
           generateWithAi: form.generateWithAi,
@@ -132,12 +135,26 @@ export default function CampaignsPage() {
         optionalBudget: "",
         generateWithAi: true,
       });
-      if (form.generateWithAi) {
-        setBanner("Campaign Planner & Content Creator agents started! Refreshing in a few seconds...");
-        setTimeout(() => {
-          loadCampaigns();
-          refreshWorkspace();
-        }, 4500);
+      if (isAi) {
+        setBanner("Campaign Planner & Content Creator agents started! Waiting for draft to finish...");
+        for (let attempt = 0; attempt < 15; attempt++) {
+          await new Promise((r) => setTimeout(r, 3000));
+          try {
+            const check = await apiRequest<{ campaigns: CampaignRecord[] }>(
+              `/brands/${brandIdAtLaunch}/campaigns`
+            );
+            if ((check.campaigns?.length || 0) > prevCount) {
+              await loadCampaigns();
+              await refreshWorkspace();
+              setBanner("Campaign brief & initial content drafted!");
+              return;
+            }
+          } catch {
+            // Continue polling until workflow finishes
+          }
+        }
+        await loadCampaigns();
+        await refreshWorkspace();
       } else {
         await loadCampaigns();
         await refreshWorkspace();

@@ -112,11 +112,13 @@ export default function StrategyPage() {
   async function handleGenerateAi(e: React.FormEvent) {
     e.preventDefault();
     if (!activeBrand) return;
+    const brandIdAtLaunch = activeBrand.id;
+    const prevCount = strategies.length;
     setGenerating(true);
     setError("");
     setBanner("");
     try {
-      await apiRequest(`/brands/${activeBrand.id}/strategies`, {
+      await apiRequest(`/brands/${brandIdAtLaunch}/strategies`, {
         method: "POST",
         body: {
           generateWithAi: true,
@@ -126,12 +128,26 @@ export default function StrategyPage() {
       setAiModalOpen(false);
       setAiObjective("");
       setBanner(
-        "Strategy workflow started! Research Agent and Marketing Strategist are drafting your strategy. Refreshing shortly..."
+        "Strategy workflow started! Research Agent and Marketing Strategist are drafting your strategy..."
       );
-      setTimeout(() => {
-        loadStrategies();
-        refreshWorkspace();
-      }, 4500);
+      for (let attempt = 0; attempt < 15; attempt++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        try {
+          const check = await apiRequest<{ strategies: StrategyRecord[] }>(
+            `/brands/${brandIdAtLaunch}/strategies`
+          );
+          if ((check.strategies?.length || 0) > prevCount) {
+            await loadStrategies();
+            await refreshWorkspace();
+            setBanner("Marketing Strategy drafted and ready for review!");
+            return;
+          }
+        } catch {
+          // Continue polling until workflow finishes
+        }
+      }
+      await loadStrategies();
+      await refreshWorkspace();
     } catch (err: any) {
       setError(err?.message || "Failed to launch strategy generation.");
     } finally {
@@ -207,6 +223,10 @@ export default function StrategyPage() {
     setError("");
     try {
       await apiRequest(`/strategies/${strategyId}`, { method: "DELETE" });
+      if (selectedId === strategyId) {
+        setSelectedId(null);
+        setSelectedVersionNum(null);
+      }
       setBanner("Marketing strategy deleted.");
       await loadStrategies();
       await refreshWorkspace();
@@ -311,6 +331,9 @@ export default function StrategyPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Strategy List */}
           <div className="lg:col-span-4 space-y-2.5">
+            <div className="px-1 text-xs font-bold uppercase tracking-wider text-slate-500">
+              Brand Strategies ({strategies.length})
+            </div>
             {strategies.map((s) => (
               <button
                 key={s.id}

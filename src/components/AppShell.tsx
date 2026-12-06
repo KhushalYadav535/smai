@@ -78,9 +78,22 @@ export function AppShell({
   useEffect(() => {
     if (!notifOpen || !user) return;
     apiRequest<{ notifications: NotificationItem[] }>("/notifications")
-      .then((res) => setNotifications(res.notifications || []))
+      .then((res) => {
+        setNotifications(res.notifications || []);
+        refreshWorkspace().catch(() => {});
+      })
       .catch(() => {});
-  }, [notifOpen, user]);
+  }, [notifOpen, user, refreshWorkspace]);
+
+  async function markNotificationRead(id: string) {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+    try {
+      await apiRequest(`/notifications/${id}/read`, { method: "POST" });
+      await refreshWorkspace();
+    } catch {
+      // Ignore read sync failure on navigation
+    }
+  }
 
   async function markAllRead() {
     if (markingRead) return;
@@ -297,7 +310,10 @@ export function AppShell({
                         <Link
                           key={n.id}
                           href={n.linkPath || "/activities"}
-                          onClick={() => setNotifOpen(false)}
+                          onClick={() => {
+                            setNotifOpen(false);
+                            if (!n.isRead) markNotificationRead(n.id);
+                          }}
                           className={`block px-4 py-3 hover:bg-slate-50 transition-colors ${
                             !n.isRead ? "bg-indigo-50/40" : ""
                           }`}

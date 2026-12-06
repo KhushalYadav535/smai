@@ -28,6 +28,11 @@ interface CreativeAsset {
   source: string;
   signedUrl: string;
   aiMetadata?: {
+    conceptTitle?: string;
+    subtitle?: string;
+    keyHighlight?: string;
+    visualDirection?: string;
+    paletteHint?: string;
     captionSuggestion?: string;
     altText?: string;
     tagsSuggestion?: string[];
@@ -35,6 +40,60 @@ interface CreativeAsset {
     svgContent?: string;
     [key: string]: any;
   };
+}
+
+function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset; heightClass?: string }) {
+  const meta = asset.aiMetadata;
+  const isConceptSvg =
+    asset.mimeType === "image/svg+xml" &&
+    Boolean(meta?.conceptTitle || meta?.keyHighlight || meta?.captionSuggestion || meta?.altText);
+
+  if (isConceptSvg && meta) {
+    const title = meta.conceptTitle || asset.originalFilename.replace(/\.[^.]+$/, "");
+    const headline = meta.keyHighlight || meta.subtitle || meta.captionSuggestion || meta.altText || "";
+    const direction = meta.visualDirection || meta.paletteHint || "";
+    return (
+      <div
+        className={`${heightClass} w-full bg-gradient-to-br from-slate-50 via-indigo-50/60 to-sky-50 p-3 flex flex-col justify-between overflow-hidden`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold uppercase tracking-wide">
+            <Sparkles className="h-2.5 w-2.5" />
+            AI Visual Concept
+          </span>
+          {meta.paletteHint && (
+            <span className="text-[10px] text-slate-500 truncate max-w-[120px]">{meta.paletteHint}</span>
+          )}
+        </div>
+        <div className="bg-white/95 border border-indigo-100 rounded-xl p-2.5 shadow-xs space-y-1">
+          <div className="text-xs font-bold text-slate-900 line-clamp-1">{title}</div>
+          {headline && <p className="text-[11px] text-slate-600 line-clamp-2 leading-snug">{headline}</p>}
+          {direction && (
+            <div className="text-[10px] font-medium text-indigo-600 truncate">{direction}</div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`${heightClass} w-full bg-slate-100 flex items-center justify-center overflow-hidden`}>
+      <img
+        src={resolveAssetPreviewSrc(asset)}
+        onError={(e) => {
+          const img = e.currentTarget;
+          if (img.dataset.fallbackApplied) return;
+          img.dataset.fallbackApplied = "1";
+          const safeName = (asset.originalFilename || "Creative Asset").replace(/[<>&"]/g, "");
+          img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+            `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="340" viewBox="0 0 600 340"><rect width="600" height="340" fill="#F1F5F9"/><text x="300" y="165" font-family="Arial,sans-serif" font-size="18" font-weight="700" fill="#334155" text-anchor="middle">${safeName}</text><text x="300" y="195" font-family="Arial,sans-serif" font-size="13" fill="#64748B" text-anchor="middle">${asset.mimeType || "Asset"}</text></svg>`
+          )}`;
+        }}
+        alt={asset.originalFilename}
+        className={`w-full h-full ${asset.mimeType === "image/svg+xml" ? "object-contain p-1.5" : "object-cover"}`}
+      />
+    </div>
+  );
 }
 
 interface ContentVersion {
@@ -482,22 +541,7 @@ export default function ContentStudioPage() {
                 key={asset.id}
                 className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col"
               >
-                <div className="h-44 bg-slate-100 flex items-center justify-center overflow-hidden">
-                  <img
-                    src={resolveAssetPreviewSrc(asset)}
-                    onError={(e) => {
-                      const img = e.currentTarget;
-                      if (img.dataset.fallbackApplied) return;
-                      img.dataset.fallbackApplied = "1";
-                      const safeName = (asset.originalFilename || "Creative Asset").replace(/[<>&"]/g, "");
-                      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
-                        `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="340" viewBox="0 0 600 340"><rect width="600" height="340" fill="#F1F5F9"/><text x="300" y="165" font-family="Arial,sans-serif" font-size="18" font-weight="700" fill="#334155" text-anchor="middle">${safeName}</text><text x="300" y="195" font-family="Arial,sans-serif" font-size="13" fill="#64748B" text-anchor="middle">${asset.mimeType || "Asset"}</text></svg>`
-                      )}`;
-                    }}
-                    alt={asset.originalFilename}
-                    className={`w-full h-full ${asset.mimeType === "image/svg+xml" ? "object-contain p-1.5" : "object-cover"}`}
-                  />
-                </div>
+                <AssetThumbnail asset={asset} heightClass="h-44" />
                 <div className="p-4 space-y-2 text-xs flex-1 flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between gap-2">
@@ -900,20 +944,7 @@ export default function ContentStudioPage() {
                           key={asset.id}
                           className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50"
                         >
-                          <img
-                            src={resolveAssetPreviewSrc(asset)}
-                            onError={(e) => {
-                              const img = e.currentTarget;
-                              if (img.dataset.fallbackApplied) return;
-                              img.dataset.fallbackApplied = "1";
-                              const safeName = (asset.originalFilename || "Creative Asset").replace(/[<>&"]/g, "");
-                              img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
-                                `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="340" viewBox="0 0 600 340"><rect width="600" height="340" fill="#F1F5F9"/><text x="300" y="165" font-family="Arial,sans-serif" font-size="18" font-weight="700" fill="#334155" text-anchor="middle">${safeName}</text><text x="300" y="195" font-family="Arial,sans-serif" font-size="13" fill="#64748B" text-anchor="middle">${asset.mimeType || "Asset"}</text></svg>`
-                              )}`;
-                            }}
-                            alt={asset.originalFilename}
-                            className={`w-full h-40 bg-white ${asset.mimeType === "image/svg+xml" ? "object-contain p-1.5" : "object-cover"}`}
-                          />
+                          <AssetThumbnail asset={asset} heightClass="h-40" />
                           <div className="px-3 py-2 text-[11px] text-slate-600 flex justify-between">
                             <span className="truncate">{asset.originalFilename}</span>
                             <span>{asset.source}</span>
