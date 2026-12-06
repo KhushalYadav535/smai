@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, AlertTriangle, Loader2, ArrowLeft } from "lucide-react";
@@ -10,11 +10,14 @@ function OAuthCallbackInner() {
   const params = useSearchParams();
   const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
   const [message, setMessage] = useState("Completing platform connection...");
+  const handledRef = useRef(false);
 
   useEffect(() => {
     const code = params.get("code");
     const state = params.get("state");
-    const oauthError = params.get("error") || params.get("error_description");
+    const oauthError = [params.get("error"), params.get("error_description")]
+      .filter(Boolean)
+      .join(" — ");
 
     if (oauthError) {
       setStatus("error");
@@ -26,6 +29,8 @@ function OAuthCallbackInner() {
       setMessage("Missing OAuth code or state parameter in callback URL.");
       return;
     }
+    if (handledRef.current) return;
+    handledRef.current = true;
 
     (async () => {
       try {
