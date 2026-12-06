@@ -131,7 +131,7 @@ export default function ActivitiesPage() {
       const [actRes, appRes, skillRes, propRes, agentRes, auditRes] = await Promise.all([
         apiRequest<{ activities: ActivityWorkflow[] }>(`/activities?brandId=${activeBrand.id}`),
         apiRequest<{ approvals: ApprovalItem[] }>(`/approvals?brandId=${activeBrand.id}`),
-        apiRequest<{ skills: SkillItem[] }>("/skills"),
+        apiRequest<{ skills: SkillItem[] }>(`/skills?brandId=${activeBrand.id}`),
         apiRequest<{ proposals: ProposalItem[] }>("/learning/proposals"),
         apiRequest<{ agents: any[] }>("/agents"),
         apiRequest<{ auditLogs: any[] }>(`/audit-logs?brandId=${activeBrand.id}`),
@@ -139,8 +139,10 @@ export default function ActivitiesPage() {
       setActivities(actRes.activities || []);
       setApprovals(appRes.approvals || []);
       setSkills(skillRes.skills || []);
-      if (skillRes.skills?.length && !selectedSkillId) {
-        setSelectedSkillId(skillRes.skills[0].id);
+      if (skillRes.skills?.length) {
+        setSelectedSkillId((prev) =>
+          skillRes.skills.some((s) => s.id === prev) ? prev : skillRes.skills[0].id
+        );
       }
       setProposals(propRes.proposals || []);
       setAgents(agentRes.agents || []);
@@ -283,6 +285,22 @@ export default function ActivitiesPage() {
       await loadAll();
     } catch (err: any) {
       setError(err?.message || "Rollback failed.");
+    }
+  }
+
+  async function withdrawSkillProposal(proposalId: string) {
+    if (withdrawingId) return;
+    setWithdrawingId(proposalId);
+    setError("");
+    try {
+      await apiRequest(`/learning/proposals/${proposalId}`, { method: "DELETE" });
+      setBanner("Skill improvement proposal removed.");
+      await loadAll();
+      await refreshWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to remove proposal.");
+    } finally {
+      setWithdrawingId(null);
     }
   }
 
@@ -626,6 +644,16 @@ export default function ActivitiesPage() {
                           Approve & Activate v{p.candidateVersion}
                         </button>
                       )}
+                      {p.status !== "ACTIVATED" && (
+                        <button
+                          onClick={() => withdrawSkillProposal(p.id)}
+                          disabled={withdrawingId === p.id}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                          title="Withdraw or remove proposal"
+                        >
+                          <Trash2 className="h-3 w-3" /> Remove
+                        </button>
+                      )}
                     </div>
                   </div>
                   <p className="text-xs text-slate-600">{p.gapSummary}</p>
@@ -649,14 +677,18 @@ export default function ActivitiesPage() {
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 text-slate-700">
-                              {p.evaluationRuns![0].fixtureResults.map((fr: any, idx: number) => (
-                                <tr key={idx}>
-                                  <td className="px-2.5 py-1.5 font-medium">{fr.fixtureName || fr.fixtureId}</td>
-                                  <td className="px-2.5 py-1.5">{fr.baselineScore !== undefined ? `${Math.round(fr.baselineScore * 100)}%` : "—"}</td>
-                                  <td className="px-2.5 py-1.5 font-semibold">{fr.candidateScore !== undefined ? `${Math.round(fr.candidateScore * 100)}%` : "—"}</td>
-                                  <td className="px-2.5 py-1.5">{fr.passed ? "PASS" : "FAIL"}</td>
-                                </tr>
-                              ))}
+                              {p.evaluationRuns![0].fixtureResults.map((fr: any, idx: number) => {
+                                const baseVal = fr.baselineScore ?? p.evaluationRuns?.[0]?.baselineScore;
+                                const candVal = fr.candidateScore ?? fr.score;
+                                return (
+                                  <tr key={idx}>
+                                    <td className="px-2.5 py-1.5 font-medium">{fr.fixtureName || fr.name || fr.fixtureId}</td>
+                                    <td className="px-2.5 py-1.5">{typeof baseVal === "number" ? `${Math.round(baseVal * 100)}%` : "—"}</td>
+                                    <td className="px-2.5 py-1.5 font-semibold">{typeof candVal === "number" ? `${Math.round(candVal * 100)}%` : "—"}</td>
+                                    <td className="px-2.5 py-1.5">{fr.passed ? "PASS" : "FAIL"}</td>
+                                  </tr>
+                                );
+                              })}
                             </tbody>
                           </table>
                         </div>

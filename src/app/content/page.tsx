@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
-import { apiRequest, resolveAssetUrl } from "@/lib/api";
+import { apiRequest, resolveAssetPreviewSrc, resolveAssetUrl } from "@/lib/api";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 interface CreativeAsset {
@@ -32,6 +32,8 @@ interface CreativeAsset {
     altText?: string;
     tagsSuggestion?: string[];
     confirmed?: boolean;
+    svgContent?: string;
+    [key: string]: any;
   };
 }
 
@@ -482,9 +484,18 @@ export default function ContentStudioPage() {
               >
                 <div className="h-44 bg-slate-100 flex items-center justify-center overflow-hidden">
                   <img
-                    src={resolveAssetUrl(asset.signedUrl)}
+                    src={resolveAssetPreviewSrc(asset)}
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      if (img.dataset.fallbackApplied) return;
+                      img.dataset.fallbackApplied = "1";
+                      const safeName = (asset.originalFilename || "Creative Asset").replace(/[<>&"]/g, "");
+                      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+                        `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="340" viewBox="0 0 600 340"><rect width="600" height="340" fill="#F1F5F9"/><text x="300" y="165" font-family="Arial,sans-serif" font-size="18" font-weight="700" fill="#334155" text-anchor="middle">${safeName}</text><text x="300" y="195" font-family="Arial,sans-serif" font-size="13" fill="#64748B" text-anchor="middle">${asset.mimeType || "Asset"}</text></svg>`
+                      )}`;
+                    }}
                     alt={asset.originalFilename}
-                    className="w-full h-full object-cover"
+                    className={`w-full h-full ${asset.mimeType === "image/svg+xml" ? "object-contain p-1.5" : "object-cover"}`}
                   />
                 </div>
                 <div className="p-4 space-y-2 text-xs flex-1 flex flex-col justify-between">
@@ -890,9 +901,18 @@ export default function ContentStudioPage() {
                           className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50"
                         >
                           <img
-                            src={resolveAssetUrl(asset.signedUrl)}
+                            src={resolveAssetPreviewSrc(asset)}
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              if (img.dataset.fallbackApplied) return;
+                              img.dataset.fallbackApplied = "1";
+                              const safeName = (asset.originalFilename || "Creative Asset").replace(/[<>&"]/g, "");
+                              img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+                                `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="340" viewBox="0 0 600 340"><rect width="600" height="340" fill="#F1F5F9"/><text x="300" y="165" font-family="Arial,sans-serif" font-size="18" font-weight="700" fill="#334155" text-anchor="middle">${safeName}</text><text x="300" y="195" font-family="Arial,sans-serif" font-size="13" fill="#64748B" text-anchor="middle">${asset.mimeType || "Asset"}</text></svg>`
+                              )}`;
+                            }}
                             alt={asset.originalFilename}
-                            className="w-full h-40 object-cover"
+                            className={`w-full h-40 bg-white ${asset.mimeType === "image/svg+xml" ? "object-contain p-1.5" : "object-cover"}`}
                           />
                           <div className="px-3 py-2 text-[11px] text-slate-600 flex justify-between">
                             <span className="truncate">{asset.originalFilename}</span>

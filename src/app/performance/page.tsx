@@ -465,12 +465,17 @@ export default function PerformancePage() {
           {/* Analyst Insights */}
           {insights.length > 0 && (
             <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <h2 className="text-base font-bold text-slate-900">Performance Analyst Insights</h2>
                 <span className="text-xs text-slate-400">
                   {new Date(insights[0].createdAt).toLocaleString()}
                 </span>
               </div>
+              {metrics.length === 0 && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                  No imported metric records currently exist for this brand. Click <strong>Generate Analyst Insights</strong> after importing new records for an updated report.
+                </div>
+              )}
               <p className="text-sm text-slate-700">{insights[0].summary}</p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                 <div className="p-3.5 rounded-xl bg-emerald-50/50 border border-emerald-200">

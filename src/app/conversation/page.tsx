@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   Archive,
   ArrowUpRight,
+  Check,
   Edit3,
   HelpCircle,
   Loader2,
@@ -14,6 +15,7 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -58,7 +60,10 @@ const STARTER_PROMPTS = [
 export default function ConversationPage() {
   const { activeBrand, refreshWorkspace } = useWorkspace();
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [loadingThreads, setLoadingThreads] = useState(true);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [renamingConvId, setRenamingConvId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [workflows, setWorkflows] = useState<WorkflowSummary[]>([]);
   const [inputText, setInputText] = useState("");
@@ -72,6 +77,7 @@ export default function ConversationPage() {
 
   const loadConversations = useCallback(async () => {
     if (!activeBrand) return;
+    setLoadingThreads(true);
     try {
       const res = await apiRequest<{ conversations: ConversationSummary[] }>(
         `/conversations?brandId=${activeBrand.id}`
@@ -90,6 +96,8 @@ export default function ConversationPage() {
       }
     } catch (err: any) {
       setError(err?.message || "Failed to load conversations.");
+    } finally {
+      setLoadingThreads(false);
     }
   }, [activeBrand]);
 
@@ -150,11 +158,22 @@ export default function ConversationPage() {
     }
   }
 
-  async function renameConversation(conv: ConversationSummary) {
-    const nextTitle = typeof window !== "undefined" ? window.prompt("Rename conversation:", conv.title) : null;
-    if (!nextTitle || !nextTitle.trim()) return;
+  function startRenameConversation(conv: ConversationSummary) {
+    setRenamingConvId(conv.id);
+    setRenameDraft(conv.title);
+    setError("");
+  }
+
+  async function saveRenameConversation(convId: string) {
+    const trimmed = renameDraft.trim();
+    if (!trimmed) {
+      setRenamingConvId(null);
+      return;
+    }
+    setError("");
     try {
-      await apiRequest(`/conversations/${conv.id}`, { method: "PATCH", body: { title: nextTitle.trim() } });
+      await apiRequest(`/conversations/${convId}`, { method: "PATCH", body: { title: trimmed } });
+      setRenamingConvId(null);
       await loadConversations();
     } catch (err: any) {
       setError(err?.message || "Could not rename conversation.");
@@ -164,6 +183,11 @@ export default function ConversationPage() {
   async function archiveConversation(convId: string) {
     try {
       await apiRequest(`/conversations/${convId}`, { method: "PATCH", body: { status: "ARCHIVED" } });
+      if (activeConvId === convId) {
+        setActiveConvId(null);
+        setMessages([]);
+        setWorkflows([]);
+      }
       await loadConversations();
     } catch (err: any) {
       setError(err?.message || "Could not archive conversation.");
@@ -171,7 +195,13 @@ export default function ConversationPage() {
   }
 
   async function deleteConversation(convId: string) {
+    setError("");
     try {
+      if (activeConvId === convId) {
+        setActiveConvId(null);
+        setMessages([]);
+        setWorkflows([]);
+      }
       await apiRequest(`/conversations/${convId}`, { method: "DELETE" });
       await loadConversations();
     } catch (err: any) {
@@ -284,10 +314,17 @@ export default function ConversationPage() {
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
               {activeBrand?.name} Threads
             </span>
-            <span className="text-xs text-slate-400">{conversations.length}</span>
+            <span className="text-xs text-slate-400">
+              {loadingThreads ? "..." : conversations.length}
+            </span>
           </div>
           <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
-            {conversations.length === 0 ? (
+            {loadingThreads && conversations.length === 0 ? (
+              <div className="p-5 text-xs text-slate-500 flex items-center justify-center gap-2">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
+                Loading threads...
+              </div>
+            ) : conversations.length === 0 ? (
               <div className="p-5 text-xs text-slate-500 text-center">
                 No conversations yet for this brand. Start a conversation to launch your AI agency.
               </div>
@@ -295,27 +332,67 @@ export default function ConversationPage() {
               conversations.map((conv) => (
                 <div
                   key={conv.id}
-                  onClick={() => setActiveConvId(conv.id)}
+                  onClick={() => {
+                    if (renamingConvId !== conv.id) setActiveConvId(conv.id);
+                  }}
                   className={`w-full text-left px-4 py-3 transition-colors cursor-pointer group ${
                     activeConvId === conv.id
                       ? "bg-indigo-50/70 border-l-2 border-indigo-600"
                       : "hover:bg-slate-50"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1">
-                    <div className="text-sm font-semibold text-slate-900 truncate">{conv.title}</div>
-                    <div className="flex items-center gap-1 opacity-70 group-hover:opacity-100 shrink-0" onClick={(e) => e.stopPropagation()}>
-                      <button onClick={() => renameConversation(conv)} title="Rename" className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer">
-                        <Edit3 className="h-3 w-3" />
+                  {renamingConvId === conv.id ? (
+                    <div
+                      className="flex items-center gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <input
+                        autoFocus
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            saveRenameConversation(conv.id);
+                          } else if (e.key === "Escape") {
+                            setRenamingConvId(null);
+                          }
+                        }}
+                        className="flex-1 min-w-0 px-2 py-1 rounded border border-indigo-300 text-xs bg-white text-slate-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => saveRenameConversation(conv.id)}
+                        title="Save title"
+                        className="p-1 rounded bg-indigo-600 text-white hover:bg-indigo-700 cursor-pointer"
+                      >
+                        <Check className="h-3 w-3" />
                       </button>
-                      <button onClick={() => archiveConversation(conv.id)} title="Archive" className="p-0.5 text-slate-400 hover:text-amber-700 cursor-pointer">
-                        <Archive className="h-3 w-3" />
-                      </button>
-                      <button onClick={() => deleteConversation(conv.id)} title="Delete" className="p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer">
-                        <Trash2 className="h-3 w-3" />
+                      <button
+                        type="button"
+                        onClick={() => setRenamingConvId(null)}
+                        title="Cancel"
+                        className="p-1 rounded border border-slate-200 text-slate-500 hover:bg-slate-100 cursor-pointer"
+                      >
+                        <X className="h-3 w-3" />
                       </button>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-1">
+                      <div className="text-sm font-semibold text-slate-900 truncate">{conv.title}</div>
+                      <div className="flex items-center gap-1 opacity-70 group-hover:opacity-100 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <button onClick={() => startRenameConversation(conv)} title="Rename" className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer">
+                          <Edit3 className="h-3 w-3" />
+                        </button>
+                        <button onClick={() => archiveConversation(conv.id)} title="Archive" className="p-0.5 text-slate-400 hover:text-amber-700 cursor-pointer">
+                          <Archive className="h-3 w-3" />
+                        </button>
+                        <button onClick={() => deleteConversation(conv.id)} title="Delete" className="p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer">
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <div className="text-xs text-slate-500 truncate mt-0.5">
                     {conv.messages?.[0]?.content || "Empty thread"}
                   </div>

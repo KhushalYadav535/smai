@@ -73,6 +73,7 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [markingRead, setMarkingRead] = useState(false);
 
   useEffect(() => {
     if (!notifOpen || !user) return;
@@ -82,9 +83,17 @@ export function AppShell({
   }, [notifOpen, user]);
 
   async function markAllRead() {
-    await apiRequest("/notifications/read-all", { method: "POST" }).catch(() => {});
+    if (markingRead) return;
+    setMarkingRead(true);
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-    await refreshWorkspace();
+    try {
+      await apiRequest("/notifications/read-all", { method: "POST" });
+      await refreshWorkspace();
+    } catch {
+      // Reload workspace state on error
+    } finally {
+      setMarkingRead(false);
+    }
   }
 
   if (loading || !user) {
@@ -274,9 +283,10 @@ export function AppShell({
                     <span className="text-xs font-semibold text-slate-700">Agency Notifications</span>
                     <button
                       onClick={markAllRead}
-                      className="text-[11px] font-medium text-indigo-600 hover:text-indigo-700"
+                      disabled={markingRead}
+                      className="text-[11px] font-medium text-indigo-600 hover:text-indigo-700 disabled:opacity-50 cursor-pointer"
                     >
-                      Mark all read
+                      {markingRead ? "Marking..." : "Mark all read"}
                     </button>
                   </div>
                   <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">

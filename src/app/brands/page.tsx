@@ -458,16 +458,37 @@ export default function BrandsPage() {
   }
 
   async function toggleBrandAccess(userId: string, hasAccess: boolean) {
-    if (!activeBrand) return;
+    if (!activeBrand || deletingId) return;
+    setDeletingId(userId);
+    setError("");
     try {
       if (hasAccess) {
         await apiRequest(`/brands/${activeBrand.id}/members/${userId}`, { method: "DELETE" });
+        setBanner(`Removed explicit restriction assignment for ${activeBrand.name}.`);
       } else {
         await apiRequest(`/brands/${activeBrand.id}/members`, { method: "POST", body: { userId, role: "OPERATOR" } });
+        setBanner(`Assigned member access on ${activeBrand.name}. Workspace Owners & Admins keep full access.`);
       }
       await loadBrandWorkspace();
     } catch (err: any) {
       setError(err?.message || "Failed to update brand membership.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function removeTeamMember(membershipId: string, email: string) {
+    if (deletingId) return;
+    setDeletingId(membershipId);
+    setError("");
+    try {
+      await apiRequest(`/team/members/${membershipId}`, { method: "DELETE" });
+      setBanner(`Removed team member ${email || "account"} from workspace.`);
+      await loadBrandWorkspace();
+    } catch (err: any) {
+      setError(err?.message || "Failed to remove team member.");
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -1249,21 +1270,22 @@ export default function BrandsPage() {
 
               <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
                 <h3 className="text-sm font-bold text-slate-900">
-                  Team Members & Scoped Brand Access ({activeBrand?.name})
+                  Team Members &amp; Scoped Brand Access ({activeBrand?.name})
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  When at least one member is explicitly assigned to {activeBrand?.name}, only assigned members can access it. Leave unassigned for open tenant-wide access.
+                  When non-admin members are explicitly assigned to {activeBrand?.name}, only assigned Operators, Approvers, and Viewers can access it. Workspace Owners &amp; Admins always retain full access.
                 </p>
                 <div className="space-y-2">
                   {teamMembers.map((m) => {
                     const hasBrandAccess = brandMembers.some((bm) => bm.userId === m.userId);
+                    const isWorkspaceAdmin = ["OWNER", "ADMIN"].includes(m.role);
                     return (
                       <div key={m.id} className="p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <div>
                           <div className="font-bold text-slate-900">{m.user?.name} ({m.user?.email})</div>
                           <div className="text-[11px] text-slate-500">Tenant Role: {m.role}</div>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <select
                             value={m.role}
                             disabled={m.userId === currentUser?.id}
@@ -1274,16 +1296,33 @@ export default function BrandsPage() {
                               <option key={r} value={r}>{r}</option>
                             ))}
                           </select>
-                          <button
-                            onClick={() => toggleBrandAccess(m.userId, hasBrandAccess)}
-                            className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
-                              hasBrandAccess
-                                ? "bg-indigo-600 text-white"
-                                : "border border-slate-200 text-slate-600 hover:bg-slate-50"
-                            }`}
-                          >
-                            {hasBrandAccess ? "Assigned to Brand" : "Restrict/Assign Brand"}
-                          </button>
+                          {isWorkspaceAdmin ? (
+                            <span className="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+                              Full Workspace Access
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => toggleBrandAccess(m.userId, hasBrandAccess)}
+                              disabled={deletingId === m.userId}
+                              className={`px-2.5 py-1 rounded font-semibold disabled:opacity-50 cursor-pointer ${
+                                hasBrandAccess
+                                  ? "bg-indigo-600 text-white"
+                                  : "border border-slate-200 text-slate-600 hover:bg-slate-50"
+                              }`}
+                            >
+                              {hasBrandAccess ? "Assigned to Brand" : "Restrict/Assign Brand"}
+                            </button>
+                          )}
+                          {m.userId !== currentUser?.id && (
+                            <button
+                              onClick={() => removeTeamMember(m.id, m.user?.email)}
+                              disabled={deletingId === m.id}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold disabled:opacity-50 cursor-pointer"
+                              title="Remove Member"
+                            >
+                              <Trash2 className="h-3 w-3" /> Remove
+                            </button>
+                          )}
                         </div>
                       </div>
                     );

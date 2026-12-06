@@ -1,7 +1,9 @@
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
 export const BACKEND_ORIGIN =
-  process.env.NEXT_PUBLIC_BACKEND_ORIGIN || "http://localhost:5000";
+  (process.env.NEXT_PUBLIC_BACKEND_ORIGIN ||
+    API_BASE_URL.replace(/\/api\/v1\/?$/, "") ||
+    "http://localhost:5000").replace(/\/+$/, "");
 
 export class ApiError extends Error {
   code: string;
@@ -40,8 +42,19 @@ export function setStoredToken(token: string | null) {
 
 export function resolveAssetUrl(signedPath: string): string {
   if (!signedPath) return "";
-  if (signedPath.startsWith("http")) return signedPath;
-  return `${BACKEND_ORIGIN}${signedPath}`;
+  if (signedPath.startsWith("http") || signedPath.startsWith("data:")) return signedPath;
+  return `${BACKEND_ORIGIN}${signedPath.startsWith("/") ? "" : "/"}${signedPath}`;
+}
+
+export function resolveAssetPreviewSrc(asset: {
+  signedUrl: string;
+  mimeType?: string;
+  aiMetadata?: Record<string, any> | null;
+}): string {
+  if (asset?.mimeType === "image/svg+xml" && asset?.aiMetadata?.svgContent) {
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(asset.aiMetadata.svgContent)}`;
+  }
+  return resolveAssetUrl(asset?.signedUrl || "");
 }
 
 export async function apiRequest<T = any>(
