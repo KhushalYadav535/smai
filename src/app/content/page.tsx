@@ -44,34 +44,80 @@ interface CreativeAsset {
 
 function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset; heightClass?: string }) {
   const meta = asset.aiMetadata;
-  const isConceptSvg =
-    asset.mimeType === "image/svg+xml" &&
-    Boolean(meta?.conceptTitle || meta?.keyHighlight || meta?.captionSuggestion || meta?.altText);
+  const isSvgAsset = asset.mimeType === "image/svg+xml";
 
-  if (isConceptSvg && meta) {
-    const title = meta.conceptTitle || asset.originalFilename.replace(/\.[^.]+$/, "");
-    const headline = meta.keyHighlight || meta.subtitle || meta.captionSuggestion || meta.altText || "";
-    const direction = meta.visualDirection || meta.paletteHint || "";
+  if (isSvgAsset && meta) {
+    const rawTitle = meta.headline || meta.rawHeadline || meta.conceptTitle || asset.originalFilename.replace(/\.[^.]+$/, "");
+    const title = String(rawTitle || "Brand Visual Concept");
+    const subtext = String(meta.subtext || meta.keyHighlight || meta.subtitle || meta.captionSuggestion || meta.altText || "");
+    const brandLabel = String(meta.brandName || "Brand Concept").slice(0, 24);
+    const ctaLabel = String(meta.ctaText || "Learn More").slice(0, 18);
+    const accent = /^#[0-9a-fA-F]{3,8}$/.test(String(meta.accentColor || ""))
+      ? String(meta.accentColor)
+      : "#4F46E5";
+    const line1 = title.slice(0, 28);
+    const line2 = title.length > 28 ? `${title.slice(28, 54)}${title.length > 54 ? "…" : ""}` : "";
+    const sub1 = subtext.slice(0, 44);
+    const sub2 = subtext.length > 44 ? `${subtext.slice(44, 86)}${subtext.length > 86 ? "…" : ""}` : "";
+
     return (
-      <div
-        className={`${heightClass} w-full bg-gradient-to-br from-slate-50 via-indigo-50/60 to-sky-50 p-3 flex flex-col justify-between overflow-hidden`}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold uppercase tracking-wide">
-            <Sparkles className="h-2.5 w-2.5" />
-            AI Visual Concept
-          </span>
-          {meta.paletteHint && (
-            <span className="text-[10px] text-slate-500 truncate max-w-[120px]">{meta.paletteHint}</span>
+      <div className={`${heightClass} w-full bg-slate-50 flex items-center justify-center overflow-hidden p-1.5`}>
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 600 340"
+          role="img"
+          aria-label={meta.altText || title}
+          className="w-full h-full rounded-lg"
+        >
+          <defs>
+            <linearGradient id={`bg-${asset.id}`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#F8FAFC" />
+              <stop offset="55%" stopColor="#EEF2FF" />
+              <stop offset="100%" stopColor="#E0E7FF" />
+            </linearGradient>
+          </defs>
+          <rect width="600" height="340" rx="14" fill={`url(#bg-${asset.id})`} />
+          <circle cx="530" cy="68" r="95" fill={accent} opacity="0.14" />
+          <circle cx="72" cy="300" r="70" fill={accent} opacity="0.08" />
+          <rect x="24" y="24" width="552" height="292" rx="16" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="1.5" />
+          <rect x="408" y="44" width="144" height="252" rx="12" fill="#F8FAFC" stroke="#E2E8F0" strokeWidth="1" />
+          <circle cx="480" cy="138" r="46" fill={accent} opacity="0.14" />
+          <circle cx="480" cy="138" r="26" fill={accent} opacity="0.26" />
+          <rect x="438" y="204" width="84" height="8" rx="4" fill="#CBD5E1" />
+          <rect x="452" y="220" width="56" height="6" rx="3" fill="#E2E8F0" />
+          <circle cx="458" cy="264" r="7" fill={accent} />
+          <circle cx="480" cy="264" r="7" fill="#0F172A" />
+          <circle cx="502" cy="264" r="7" fill="#38BDF8" />
+          <rect x="46" y="46" width="150" height="24" rx="12" fill={accent} opacity="0.14" />
+          <text x="121" y="62" fontFamily="Inter, Arial, sans-serif" fontSize="11" fontWeight="700" fill={accent} textAnchor="middle">
+            {brandLabel}
+          </text>
+          <text x="46" y="114" fontFamily="Inter, Arial, sans-serif" fontSize="22" fontWeight="700" fill="#0F172A">
+            {line1}
+          </text>
+          {line2 && (
+            <text x="46" y="142" fontFamily="Inter, Arial, sans-serif" fontSize="22" fontWeight="700" fill="#0F172A">
+              {line2}
+            </text>
           )}
-        </div>
-        <div className="bg-white/95 border border-indigo-100 rounded-xl p-2.5 shadow-xs space-y-1">
-          <div className="text-xs font-bold text-slate-900 line-clamp-1">{title}</div>
-          {headline && <p className="text-[11px] text-slate-600 line-clamp-2 leading-snug">{headline}</p>}
-          {direction && (
-            <div className="text-[10px] font-medium text-indigo-600 truncate">{direction}</div>
+          {sub1 && (
+            <text x="46" y={line2 ? 178 : 154} fontFamily="Inter, Arial, sans-serif" fontSize="13" fill="#475569">
+              {sub1}
+            </text>
           )}
-        </div>
+          {sub2 && (
+            <text x="46" y={line2 ? 198 : 174} fontFamily="Inter, Arial, sans-serif" fontSize="13" fill="#475569">
+              {sub2}
+            </text>
+          )}
+          <rect x="46" y="250" width="128" height="32" rx="8" fill={accent} />
+          <text x="110" y="270" fontFamily="Inter, Arial, sans-serif" fontSize="12" fontWeight="600" fill="#FFFFFF" textAnchor="middle">
+            {ctaLabel}
+          </text>
+          <text x="388" y="270" fontFamily="Inter, Arial, sans-serif" fontSize="10" fill="#94A3B8" textAnchor="end">
+            AI SVG Concept
+          </text>
+        </svg>
       </div>
     );
   }
@@ -474,10 +520,10 @@ export default function ContentStudioPage() {
       {/* Tabs */}
       <div className="flex flex-wrap items-center gap-2 mb-5 border-b border-slate-200 pb-3">
         {[
-          { id: "library", label: `Content Library (${items.length})`, icon: PenTool },
-          { id: "plans", label: `Content Plans (${contentPlans.length})`, icon: Sparkles },
+          { id: "library", label: loading ? "Content Library" : `Content Library (${items.length})`, icon: PenTool },
+          { id: "plans", label: loading ? "Content Plans" : `Content Plans (${contentPlans.length})`, icon: Sparkles },
           { id: "calendar", label: "Content Calendar", icon: Calendar },
-          { id: "assets", label: `Creative Assets (${assets.length})`, icon: ImageIcon },
+          { id: "assets", label: loading ? "Creative Assets" : `Creative Assets (${assets.length})`, icon: ImageIcon },
         ].map((t) => {
           const Icon = t.icon;
           return (

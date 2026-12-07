@@ -58,6 +58,7 @@ export default function StrategyPage() {
   const [loading, setLoading] = useState(true);
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiObjective, setAiObjective] = useState("");
+  const [createNewVersionOnSelected, setCreateNewVersionOnSelected] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -108,12 +109,18 @@ export default function StrategyPage() {
     activeStrategy?.versions.find((v) => v.version === selectedVersionNum) ||
     activeStrategy?.versions[0] ||
     null;
+  const activeVersionTitle =
+    activeVersion?.qualityChecks?.find((q) => q.check === "version_title")?.detail ||
+    activeStrategy?.title ||
+    "";
 
   async function handleGenerateAi(e: React.FormEvent) {
     e.preventDefault();
     if (!activeBrand) return;
     const brandIdAtLaunch = activeBrand.id;
+    const targetStrategyId = activeStrategy && createNewVersionOnSelected ? activeStrategy.id : null;
     const prevCount = strategies.length;
+    const prevTargetVer = activeStrategy?.currentVersion || 0;
     setGenerating(true);
     setError("");
     setBanner("");
@@ -123,12 +130,15 @@ export default function StrategyPage() {
         body: {
           generateWithAi: true,
           objective: aiObjective || `Develop 90-day growth marketing strategy for ${activeBrand.name}`,
+          targetStrategyId,
         },
       });
       setAiModalOpen(false);
       setAiObjective("");
       setBanner(
-        "Strategy workflow started! Research Agent and Marketing Strategist are drafting your strategy..."
+        targetStrategyId
+          ? `Strategy workflow started! Drafting new version v${prevTargetVer + 1} for "${activeStrategy?.title}"...`
+          : "Strategy workflow started! Research Agent and Marketing Strategist are drafting your strategy..."
       );
       for (let attempt = 0; attempt < 15; attempt++) {
         await new Promise((r) => setTimeout(r, 3000));
@@ -136,10 +146,16 @@ export default function StrategyPage() {
           const check = await apiRequest<{ strategies: StrategyRecord[] }>(
             `/brands/${brandIdAtLaunch}/strategies`
           );
-          if ((check.strategies?.length || 0) > prevCount) {
+          const list = check.strategies || [];
+          const updatedTarget = targetStrategyId ? list.find((s) => s.id === targetStrategyId) : null;
+          if (list.length > prevCount || (updatedTarget && updatedTarget.currentVersion > prevTargetVer)) {
             await loadStrategies();
             await refreshWorkspace();
-            setBanner("Marketing Strategy drafted and ready for review!");
+            setBanner(
+              updatedTarget
+                ? `Drafted strategy v${updatedTarget.currentVersion} and submitted for approval.`
+                : "Marketing Strategy drafted and ready for review!"
+            );
             return;
           }
         } catch {
@@ -158,7 +174,7 @@ export default function StrategyPage() {
   function startEditing() {
     if (!activeStrategy || !activeVersion) return;
     setEditForm({
-      title: activeStrategy.title,
+      title: activeVersionTitle || activeStrategy.title,
       executiveSummary: activeVersion.executiveSummary,
       positioning: activeVersion.positioning,
       valueProposition: activeVersion.valueProposition,
@@ -366,7 +382,7 @@ export default function StrategyPage() {
               <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-200">
                 <div>
                   <div className="flex items-center gap-2.5 flex-wrap">
-                    <h2 className="text-lg font-bold text-slate-900">{activeStrategy.title}</h2>
+                    <h2 className="text-lg font-bold text-slate-900">{activeVersionTitle}</h2>
                     <StatusBadge status={activeVersion.status} />
                   </div>
                   <div className="flex items-center gap-2 mt-2">
@@ -633,17 +649,19 @@ export default function StrategyPage() {
                     </div>
                   </div>
 
-                  {activeVersion.qualityChecks?.length > 0 && (
+                  {activeVersion.qualityChecks?.some((qc) => qc.check !== "version_title") && (
                     <div className="flex flex-wrap gap-2 pt-2">
-                      {activeVersion.qualityChecks.map((qc, i) => (
-                        <span
-                          key={i}
-                          className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700"
-                        >
-                          <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                          {qc.detail}
-                        </span>
-                      ))}
+                      {activeVersion.qualityChecks
+                        .filter((qc) => qc.check !== "version_title")
+                        .map((qc, i) => (
+                          <span
+                            key={i}
+                            className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700"
+                          >
+                            <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                            {qc.detail}
+                          </span>
+                        ))}
                     </div>
                   )}
                 </div>
@@ -678,6 +696,20 @@ export default function StrategyPage() {
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
               />
             </div>
+            {activeStrategy && (
+              <label className="flex items-start gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={createNewVersionOnSelected}
+                  onChange={(e) => setCreateNewVersionOnSelected(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  Create as new draft version (<strong>v{activeStrategy.currentVersion + 1}</strong>) on{" "}
+                  <strong>{activeStrategy.title}</strong> instead of starting a separate parallel strategy.
+                </span>
+              </label>
+            )}
             <div className="flex justify-end gap-2">
               <button
                 type="button"

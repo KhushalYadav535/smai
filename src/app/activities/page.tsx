@@ -10,6 +10,7 @@ import {
   Cpu,
   History,
   Loader2,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Sparkles,
@@ -100,6 +101,7 @@ export default function ActivitiesPage() {
   const [agents, setAgents] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [decisionModal, setDecisionModal] = useState<{
     approval: ApprovalItem;
     decision: "APPROVED" | "CHANGES_REQUESTED" | "REJECTED";
@@ -124,9 +126,13 @@ export default function ActivitiesPage() {
     }
   }, []);
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (manual = false) => {
     if (!activeBrand) return;
-    setLoading(true);
+    if (manual) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
     try {
       const [actRes, appRes, skillRes, propRes, agentRes, auditRes] = await Promise.all([
         apiRequest<{ activities: ActivityWorkflow[] }>(`/activities?brandId=${activeBrand.id}`),
@@ -147,15 +153,19 @@ export default function ActivitiesPage() {
       setProposals(propRes.proposals || []);
       setAgents(agentRes.agents || []);
       setAuditLogs(auditRes.auditLogs || []);
+      if (manual) {
+        setBanner(`Activities and approvals refreshed at ${new Date().toLocaleTimeString()}.`);
+      }
     } catch (err: any) {
       setError(err?.message || "Failed to load Agency Activities.");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [activeBrand, selectedSkillId]);
 
   useEffect(() => {
-    loadAll();
+    loadAll(false);
   }, [activeBrand?.id]);
 
   async function handleApprovalDecision(e: React.FormEvent) {
@@ -163,21 +173,25 @@ export default function ActivitiesPage() {
     if (!decisionModal || deciding) return;
     setDeciding(true);
     setError("");
+    const targetId = decisionModal.approval.id;
+    const chosenDecision = decisionModal.decision;
+    const chosenTitle = decisionModal.approval.title;
+    const chosenVer = decisionModal.approval.objectVersion;
     try {
-      await apiRequest(`/approvals/${decisionModal.approval.id}/decision`, {
+      await apiRequest(`/approvals/${targetId}/decision`, {
         method: "POST",
         body: {
-          decision: decisionModal.decision,
+          decision: chosenDecision,
           comments: decisionComment,
         },
       });
-      setBanner(
-        `Decision "${decisionModal.decision}" recorded for ${decisionModal.approval.title} v${decisionModal.approval.objectVersion}.`
+      setApprovals((prev) =>
+        prev.map((a) => (a.id === targetId ? { ...a, status: chosenDecision } : a))
       );
+      setBanner(`Decision "${chosenDecision}" recorded for ${chosenTitle} v${chosenVer}.`);
       setDecisionModal(null);
       setDecisionComment("");
-      await loadAll();
-      await refreshWorkspace();
+      await Promise.all([loadAll(false), refreshWorkspace()]);
     } catch (err: any) {
       setError(err?.message || "Approval decision failed.");
     } finally {
@@ -191,9 +205,11 @@ export default function ActivitiesPage() {
     setError("");
     try {
       await apiRequest(`/approvals/${approvalId}`, { method: "DELETE" });
+      setApprovals((prev) =>
+        prev.map((a) => (a.id === approvalId ? { ...a, status: "WITHDRAWN" } : a))
+      );
       setBanner("Pending approval withdrawn.");
-      await loadAll();
-      await refreshWorkspace();
+      await Promise.all([loadAll(false), refreshWorkspace()]);
     } catch (err: any) {
       setError(err?.message || "Could not withdraw approval.");
     } finally {
@@ -321,18 +337,23 @@ export default function ActivitiesPage() {
       subtitle="Monitor specialist agent workflows, decide version-bound approvals, and govern skill improvements."
       actions={
         <button
-          onClick={loadAll}
-          className="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 cursor-pointer"
+          onClick={() => {
+            loadAll(true);
+            refreshWorkspace();
+          }}
+          disabled={refreshing}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 disabled:opacity-60 cursor-pointer"
         >
-          Refresh
+          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+          {refreshing ? "Refreshing..." : "Refresh"}
         </button>
       }
     >
       <div className="flex flex-wrap gap-2 mb-5 border-b border-slate-200 pb-3">
         {[
-          { id: "activities", label: `Activities (${activities.length})`, icon: Activity },
-          { id: "approvals", label: `Approvals Queue (${pendingApprovalsCount} pending)`, icon: ShieldCheck },
-          { id: "learning", label: `Learning & Skills (${skills.length})`, icon: Cpu },
+          { id: "activities", label: loading ? "Activities" : `Activities (${activities.length})`, icon: Activity },
+          { id: "approvals", label: loading ? "Approvals Queue" : `Approvals Queue (${pendingApprovalsCount} pending)`, icon: ShieldCheck },
+          { id: "learning", label: loading ? "Learning & Skills" : `Learning & Skills (${skills.length})`, icon: Cpu },
           { id: "audit", label: "Audit Trail", icon: History },
         ].map((t) => {
           const Icon = t.icon;

@@ -71,7 +71,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [businesses, setBusinesses] = useState<BusinessSummary[]>([]);
   const [activeBusinessId, setActiveBusinessId] = useState<string | null>(null);
   const [activeBrandId, setActiveBrandId] = useState<string | null>(null);
-  const [counts, setCounts] = useState({ unreadNotifications: 0, pendingApprovals: 0 });
+  const [rawCounts, setRawCounts] = useState<{
+    unreadNotifications: number;
+    pendingApprovals: number;
+    pendingApprovalsByBrand?: Record<string, number>;
+  }>({ unreadNotifications: 0, pendingApprovals: 0, pendingApprovalsByBrand: {} });
 
   const refreshWorkspace = useCallback(async () => {
     const token = getStoredToken();
@@ -88,13 +92,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         user: WorkspaceUser;
         tenant: TenantInfo;
         businesses: BusinessSummary[];
-        counts: { unreadNotifications: number; pendingApprovals: number };
+        counts: {
+          unreadNotifications: number;
+          pendingApprovals: number;
+          pendingApprovalsByBrand?: Record<string, number>;
+        };
       }>("/me");
 
       setUser(data.user);
       setTenant(data.tenant);
       setBusinesses(data.businesses);
-      setCounts(data.counts || { unreadNotifications: 0, pendingApprovals: 0 });
+      setRawCounts(data.counts || { unreadNotifications: 0, pendingApprovals: 0, pendingApprovalsByBrand: {} });
 
       const storedBiz = localStorage.getItem("smm_active_business_id");
       const storedBrand = localStorage.getItem("smm_active_brand_id");
@@ -166,6 +174,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     activeBusiness?.brands.find((br) => br.id === activeBrandId) ||
     activeBusiness?.brands[0] ||
     null;
+
+  const counts = {
+    unreadNotifications: rawCounts.unreadNotifications || 0,
+    pendingApprovals:
+      activeBrand && rawCounts.pendingApprovalsByBrand
+        ? rawCounts.pendingApprovalsByBrand[activeBrand.id] ?? 0
+        : rawCounts.pendingApprovals || 0,
+  };
 
   return (
     <WorkspaceContext.Provider

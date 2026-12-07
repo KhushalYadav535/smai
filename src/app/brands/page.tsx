@@ -113,6 +113,7 @@ export default function BrandsPage() {
 
   const [socialForm, setSocialForm] = useState({ platform: "LINKEDIN", accountHandle: "", displayName: "" });
   const [inviteForm, setInviteForm] = useState({ name: "", email: "", password: "", role: "OPERATOR" });
+  const [restrictConfirmMember, setRestrictConfirmMember] = useState<{ userId: string; label: string } | null>(null);
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [banner, setBanner] = useState("");
@@ -457,14 +458,8 @@ export default function BrandsPage() {
     }
   }
 
-  async function toggleBrandAccess(userId: string, hasAccess: boolean) {
+  async function executeToggleBrandAccess(userId: string, hasAccess: boolean) {
     if (!activeBrand || deletingId) return;
-    if (!hasAccess && brandMembers.length === 0) {
-      const confirmed = window.confirm(
-        `Restricting "${activeBrand.name}" to selected operators means other non-Admin operators will no longer see it (Workspace Owners and Admins retain full access). Continue?`
-      );
-      if (!confirmed) return;
-    }
     setDeletingId(userId);
     setError("");
     try {
@@ -481,6 +476,15 @@ export default function BrandsPage() {
     } finally {
       setDeletingId(null);
     }
+  }
+
+  function toggleBrandAccess(userId: string, hasAccess: boolean, memberLabel = "this team member") {
+    if (!activeBrand || deletingId) return;
+    if (!hasAccess && brandMembers.length === 0) {
+      setRestrictConfirmMember({ userId, label: memberLabel });
+      return;
+    }
+    executeToggleBrandAccess(userId, hasAccess);
   }
 
   async function removeTeamMember(membershipId: string, email: string) {
@@ -663,10 +667,10 @@ export default function BrandsPage() {
     >
       <div className="flex flex-wrap gap-2 mb-5 border-b border-slate-200 pb-3">
         {[
-          { id: "brain", label: `Brand Brain (${facts.length})`, icon: Brain },
-          { id: "knowledge", label: `Uploads & URLs (${documents.length})`, icon: FileText },
+          { id: "brain", label: loading ? "Brand Brain" : `Brand Brain (${facts.length})`, icon: Brain },
+          { id: "knowledge", label: loading ? "Uploads & URLs" : `Uploads & URLs (${documents.length})`, icon: FileText },
           { id: "permissions", label: "Research Permissions & History", icon: Shield },
-          { id: "org", label: `Businesses & Brands (${businesses.length})`, icon: Building2 },
+          { id: "org", label: loading ? "Businesses & Brands" : `Businesses & Brands (${businesses.length})`, icon: Building2 },
           { id: "team", label: "Team, Roles & Governance", icon: Users },
         ].map((t) => {
           const Icon = t.icon;
@@ -1340,7 +1344,7 @@ export default function BrandsPage() {
                             </span>
                           ) : (
                             <button
-                              onClick={() => toggleBrandAccess(m.userId, hasBrandAccess)}
+                              onClick={() => toggleBrandAccess(m.userId, hasBrandAccess, m.user?.name || m.user?.email)}
                               disabled={deletingId === m.userId}
                               className={`px-2.5 py-1 rounded font-semibold disabled:opacity-50 cursor-pointer ${
                                 hasBrandAccess
@@ -1639,6 +1643,40 @@ export default function BrandsPage() {
               <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">Save Brand</button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Restrict Brand Access Confirmation Modal */}
+      {restrictConfirmMember && activeBrand && (
+        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 shadow-xl space-y-4">
+            <h3 className="text-base font-bold text-slate-900">Restrict Brand Access?</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Assigning <strong>{restrictConfirmMember.label}</strong> as the first scoped member on{" "}
+              <strong>{activeBrand.name}</strong> will limit visibility for unassigned non-Admin operators
+              (Workspace Owners and Admins retain full access).
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRestrictConfirmMember(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = restrictConfirmMember;
+                  setRestrictConfirmMember(null);
+                  executeToggleBrandAccess(target.userId, false);
+                }}
+                className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+              >
+                Confirm Assign & Restrict
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </AppShell>

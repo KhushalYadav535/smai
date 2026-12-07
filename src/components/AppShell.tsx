@@ -72,17 +72,20 @@ export function AppShell({
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [notifLoading, setNotifLoading] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [markingRead, setMarkingRead] = useState(false);
 
   useEffect(() => {
     if (!notifOpen || !user) return;
+    setNotifLoading(true);
     apiRequest<{ notifications: NotificationItem[] }>("/notifications")
       .then((res) => {
         setNotifications(res.notifications || []);
         refreshWorkspace().catch(() => {});
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setNotifLoading(false));
   }, [notifOpen, user, refreshWorkspace]);
 
   async function markNotificationRead(id: string) {
@@ -303,7 +306,9 @@ export function AppShell({
                     </button>
                   </div>
                   <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-                    {notifications.length === 0 ? (
+                    {notifLoading ? (
+                      <div className="p-4 text-xs text-slate-500 text-center">Loading notifications...</div>
+                    ) : notifications.length === 0 ? (
                       <div className="p-4 text-xs text-slate-500 text-center">No notifications yet.</div>
                     ) : (
                       notifications.map((n) => (
