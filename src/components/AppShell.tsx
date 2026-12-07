@@ -77,16 +77,22 @@ export function AppShell({
   const [markingRead, setMarkingRead] = useState(false);
 
   useEffect(() => {
-    if (!notifOpen || !user) return;
+    if (!notifOpen || !user?.id) return;
+    let active = true;
     setNotifLoading(true);
     apiRequest<{ notifications: NotificationItem[] }>("/notifications")
       .then((res) => {
+        if (!active) return;
         setNotifications(res.notifications || []);
-        refreshWorkspace().catch(() => {});
       })
       .catch(() => {})
-      .finally(() => setNotifLoading(false));
-  }, [notifOpen, user, refreshWorkspace]);
+      .finally(() => {
+        if (active) setNotifLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [notifOpen, user?.id]);
 
   async function markNotificationRead(id: string) {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));

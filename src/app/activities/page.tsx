@@ -138,7 +138,7 @@ export default function ActivitiesPage() {
         apiRequest<{ activities: ActivityWorkflow[] }>(`/activities?brandId=${activeBrand.id}`),
         apiRequest<{ approvals: ApprovalItem[] }>(`/approvals?brandId=${activeBrand.id}`),
         apiRequest<{ skills: SkillItem[] }>(`/skills?brandId=${activeBrand.id}`),
-        apiRequest<{ proposals: ProposalItem[] }>("/learning/proposals"),
+        apiRequest<{ proposals: ProposalItem[] }>(`/learning/proposals?brandId=${activeBrand.id}`),
         apiRequest<{ agents: any[] }>("/agents"),
         apiRequest<{ auditLogs: any[] }>(`/audit-logs?brandId=${activeBrand.id}`),
       ]);
@@ -194,6 +194,9 @@ export default function ActivitiesPage() {
       await Promise.all([loadAll(false), refreshWorkspace()]);
     } catch (err: any) {
       setError(err?.message || "Approval decision failed.");
+      setDecisionModal(null);
+      setDecisionComment("");
+      await Promise.all([loadAll(false), refreshWorkspace()]);
     } finally {
       setDeciding(false);
     }
@@ -360,7 +363,13 @@ export default function ActivitiesPage() {
           return (
             <button
               key={t.id}
-              onClick={() => setTab(t.id as any)}
+              onClick={() => {
+                setTab(t.id as any);
+                if (t.id === "approvals") {
+                  loadAll(false);
+                  refreshWorkspace();
+                }
+              }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
                 tab === t.id
                   ? "bg-indigo-600 text-white"

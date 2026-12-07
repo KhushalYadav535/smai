@@ -9,8 +9,10 @@ import {
   Edit3,
   HelpCircle,
   Loader2,
+  MoreHorizontal,
   Paperclip,
   Plus,
+  RotateCcw,
   Send,
   ShieldAlert,
   Sparkles,
@@ -71,16 +73,19 @@ export default function ConversationPage() {
   const [uploading, setUploading] = useState(false);
   const [attachmentIds, setAttachmentIds] = useState<string[]>([]);
   const [attachmentNames, setAttachmentNames] = useState<string[]>([]);
+  const [threadMenuOpen, setThreadMenuOpen] = useState(false);
   const [error, setError] = useState("");
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const creatingConvPromiseRef = useRef<Promise<string> | null>(null);
 
-  const loadConversations = useCallback(async () => {
-    if (!activeBrand) return;
+  const loadConversations = useCallback(async (brandIdOverride?: string) => {
+    const targetBrandId = brandIdOverride || activeBrand?.id;
+    if (!targetBrandId) return;
     setLoadingThreads(true);
     try {
       const res = await apiRequest<{ conversations: ConversationSummary[] }>(
-        `/conversations?brandId=${activeBrand.id}`
+        `/conversations?brandId=${targetBrandId}`
       );
       setConversations(res.conversations || []);
       const urlCid = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("conversationId") : null;
@@ -99,7 +104,7 @@ export default function ConversationPage() {
     } finally {
       setLoadingThreads(false);
     }
-  }, [activeBrand]);
+  }, [activeBrand?.id]);
 
   const loadMessages = useCallback(async (convId: string) => {
     try {
@@ -115,13 +120,15 @@ export default function ConversationPage() {
   }, []);
 
   useEffect(() => {
+    if (!activeBrand?.id) return;
     setConversations([]);
     setActiveConvId(null);
     setMessages([]);
     setWorkflows([]);
+    setThreadMenuOpen(false);
     setLoadingThreads(true);
     setError("");
-    loadConversations();
+    loadConversations(activeBrand.id);
   }, [activeBrand?.id, loadConversations]);
 
   useEffect(() => {
@@ -148,16 +155,48 @@ export default function ConversationPage() {
     return () => clearInterval(timer);
   }, [activeRunningWorkflow?.id, activeRunningWorkflow?.status, activeConvId, loadMessages, refreshWorkspace]);
 
+  async function ensureActiveConversationId(titleHint: string) {
+    if (activeConvId) return activeConvId;
+    if (!activeBrand) throw new Error("Select a brand first.");
+    if (creatingConvPromiseRef.current) {
+      return creatingConvPromiseRef.current;
+    }
+    const emptyExisting = conversations.find((c) => !c.messages || c.messages.length <= 1);
+    if (emptyExisting) {
+      setActiveConvId(emptyExisting.id);
+      return emptyExisting.id;
+    }
+    const promise = apiRequest<{ conversation: ConversationSummary }>("/conversations", {
+      method: "POST",
+      body: { brandId: activeBrand.id, title: titleHint },
+    }).then((created) => {
+      setActiveConvId(created.conversation.id);
+      setConversations((prev) =>
+        prev.some((c) => c.id === created.conversation.id) ? prev : [created.conversation, ...prev]
+      );
+      return created.conversation.id;
+    }).finally(() => {
+      creatingConvPromiseRef.current = null;
+    });
+    creatingConvPromiseRef.current = promise;
+    return promise;
+  }
+
   async function handleNewConversation() {
-    if (!activeBrand) return;
+    if (!activeBrand || creatingConvPromiseRef.current) return;
     setError("");
+    setThreadMenuOpen(false);
     try {
-      const res = await apiRequest<{ conversation: ConversationSummary }>("/conversations", {
+      const promise = apiRequest<{ conversation: ConversationSummary }>("/conversations", {
         method: "POST",
-        body: { brandId: activeBrand.id, title: `${activeBrand.name} Session` },
+        body: { brandId: activeBrand.id, title: `${activeBrand.name} Thread` },
+      }).finally(() => {
+        creatingConvPromiseRef.current = null;
       });
-      await loadConversations();
+      creatingConvPromiseRef.current = promise.then((res) => res.conversation.id);
+      const res = await promise;
       setActiveConvId(res.conversation.id);
+      await loadConversations(activeBrand.id);
     } catch (err: any) {
       setError(err?.message || "Could not create conversation.");
     }
@@ -223,15 +262,7 @@ export default function ConversationPage() {
     setSending(true);
     setError("");
     try {
-      let convId = activeConvId;
-      if (!convId) {
-        const created = await apiRequest<{ conversation: ConversationSummary }>("/conversations", {
-          method: "POST",
-          body: { brandId: activeBrand.id, title: message.slice(0, 50) },
-        });
-        convId = created.conversation.id;
-        setActiveConvId(convId);
-      }
+      const convId = await ensureActiveConversationId(message.slice(0, 50));
 
       const idempotencyKey =
         typeof crypto !== "undefined" && crypto.randomUUID
@@ -251,9 +282,7 @@ export default function ConversationPage() {
       if (!textToSend) setInputText("");
       setAttachmentIds([]);
       setAttachmentNames([]);
-      await loadMessages(convId);
-      await loadConversations();
-      await refreshWorkspace();
+      await Promise.all([loadMessages(convId), loadConversations(activeBrand.id), refreshWorkspace()]);
     } catch (err: any) {
       setError(err?.message || "Failed to send message.");
     } finally {
@@ -267,15 +296,7 @@ export default function ConversationPage() {
     setUploading(true);
     setError("");
     try {
-      let convId = activeConvId;
-      if (!convId) {
-        const created = await apiRequest<{ conversation: ConversationSummary }>("/conversations", {
-          method: "POST",
-          body: { brandId: activeBrand.id, title: `${activeBrand.name} Thread` },
-        });
-        convId = created.conversation.id;
-        setActiveConvId(convId);
-      }
+      const convId = await ensureActiveConversationId(`${activeBrand.name} Thread`);
 
       const form = new FormData();
       form.append("file", file);
@@ -315,15 +336,74 @@ export default function ConversationPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Conversation History Rail */}
-        <div className="lg:col-span-3 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-          <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+        <div className="lg:col-span-3 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs relative">
+          <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 truncate">
               {activeBrand?.name} Threads
             </span>
-            <span className="text-xs text-slate-400">
-              {loadingThreads ? "..." : conversations.length}
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="text-xs text-slate-400">
+                {loadingThreads ? <Loader2 className="h-3 w-3 animate-spin inline" /> : conversations.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => setThreadMenuOpen((o) => !o)}
+                aria-label="Thread menu"
+                title="Thread options"
+                className="p-1 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 transition-colors cursor-pointer"
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+            </div>
           </div>
+          {threadMenuOpen && (
+            <div className="absolute right-3 top-11 w-48 bg-white border border-slate-200 rounded-xl shadow-lg z-20 py-1 text-xs">
+              <button
+                type="button"
+                onClick={handleNewConversation}
+                className="w-full text-left px-3 py-2 text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5 text-indigo-600" /> New Thread
+              </button>
+              {activeConvId && conversations.some((c) => c.id === activeConvId) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const activeConv = conversations.find((c) => c.id === activeConvId);
+                      setThreadMenuOpen(false);
+                      if (activeConv) startRenameConversation(activeConv);
+                    }}
+                    className="w-full text-left px-3 py-2 text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Edit3 className="h-3.5 w-3.5 text-slate-500" /> Rename Active Thread
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetId = activeConvId;
+                      setThreadMenuOpen(false);
+                      archiveConversation(targetId);
+                    }}
+                    className="w-full text-left px-3 py-2 text-amber-700 hover:bg-amber-50 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Archive className="h-3.5 w-3.5" /> Archive Active Thread
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetId = activeConvId;
+                      setThreadMenuOpen(false);
+                      deleteConversation(targetId);
+                    }}
+                    className="w-full text-left px-3 py-2 text-rose-700 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Delete Active Thread
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
             {loadingThreads && conversations.length === 0 ? (
               <div className="p-5 text-xs text-slate-500 flex items-center justify-center gap-2">
@@ -467,9 +547,12 @@ export default function ConversationPage() {
               </div>
             )}
 
-            {messages.map((msg) => {
+            {messages.map((msg, idx) => {
               const isUser = msg.role === "USER";
               const payload = msg.structuredPayload;
+              const prevUserMsg = !isUser
+                ? [...messages.slice(0, idx)].reverse().find((m) => m.role === "USER")
+                : null;
               return (
                 <div
                   key={msg.id}
@@ -482,12 +565,25 @@ export default function ConversationPage() {
                         : "bg-slate-50 border border-slate-200 text-slate-800"
                     }`}
                   >
-                    <div className="flex items-center gap-2 mb-1 text-[11px] font-semibold opacity-80">
-                      <span>{isUser ? "You" : "Agency Manager"}</span>
-                      {!isUser && msg.intent && (
-                        <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 text-[10px]">
-                          {msg.intent.replace(/_/g, " ")}
-                        </span>
+                    <div className="flex items-center justify-between gap-2 mb-1 text-[11px] font-semibold opacity-80">
+                      <div className="flex items-center gap-2">
+                        <span>{isUser ? "You" : "Agency Manager"}</span>
+                        {!isUser && msg.intent && (
+                          <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 text-[10px]">
+                            {msg.intent.replace(/_/g, " ")}
+                          </span>
+                        )}
+                      </div>
+                      {!isUser && prevUserMsg && payload?.type !== "CLARIFICATION_CARD" && (
+                        <button
+                          type="button"
+                          onClick={() => sendMessage(prevUserMsg.content, true)}
+                          disabled={sending}
+                          title="Retry generating response"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 bg-white text-slate-600 hover:text-indigo-700 hover:border-indigo-200 text-[10px] font-semibold disabled:opacity-50 cursor-pointer"
+                        >
+                          <RotateCcw className="h-2.5 w-2.5" /> Retry
+                        </button>
                       )}
                     </div>
                     <div className="whitespace-pre-wrap">{msg.content}</div>

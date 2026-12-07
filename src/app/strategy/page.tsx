@@ -387,19 +387,26 @@ export default function StrategyPage() {
                   </div>
                   <div className="flex items-center gap-2 mt-2">
                     <span className="text-xs font-medium text-slate-500">Version:</span>
-                    {activeStrategy.versions.map((v) => (
-                      <button
-                        key={v.id}
-                        onClick={() => setSelectedVersionNum(v.version)}
-                        className={`px-2 py-0.5 rounded text-xs font-semibold cursor-pointer ${
-                          activeVersion.version === v.version
-                            ? "bg-indigo-600 text-white"
-                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                        }`}
-                      >
-                        v{v.version}
-                      </button>
-                    ))}
+                    {[...activeStrategy.versions]
+                      .sort((a, b) => a.version - b.version)
+                      .map((v) => {
+                        const isSelected = activeVersion.version === v.version;
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => setSelectedVersionNum(v.version)}
+                            className={`px-2.5 py-0.5 rounded border text-xs font-semibold transition-colors cursor-pointer ${
+                              isSelected
+                                ? "bg-indigo-600 border-indigo-600 text-white shadow-xs"
+                                : "bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200"
+                            }`}
+                          >
+                            v{v.version}
+                          </button>
+                        );
+                      })}
                   </div>
                 </div>
 
