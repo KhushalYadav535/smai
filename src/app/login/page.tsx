@@ -1,30 +1,55 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Sparkles, ArrowRight, ShieldCheck } from "lucide-react";
-import { apiRequest, setStoredToken } from "@/lib/api";
-import { useWorkspace } from "@/lib/workspaceContext";
+import { apiRequest, BACKEND_ORIGIN, setStoredToken } from "@/lib/api";
+import { BusinessSummary, TenantInfo, useWorkspace, WorkspaceUser } from "@/lib/workspaceContext";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { refreshWorkspace } = useWorkspace();
+  const { refreshWorkspace, applyWorkspacePayload } = useWorkspace();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
 
+  // Pre-warm backend server when visiting /login so Demo Workspace sign-in responds without cold-start stalls
+  useEffect(() => {
+    fetch(`${BACKEND_ORIGIN}/health`, { method: "GET" }).catch(() => {});
+  }, []);
+
   async function signInWithCredentials(loginEmail: string, loginPassword: string) {
     setError("");
     try {
-      const res = await apiRequest<{ token: string }>("/auth/login", {
+      const res = await apiRequest<{
+        token: string;
+        user?: WorkspaceUser;
+        tenant?: TenantInfo;
+        businesses?: BusinessSummary[];
+        counts?: {
+          unreadNotifications: number;
+          pendingApprovals: number;
+          pendingApprovalsByBrand?: Record<string, number>;
+        };
+      }>("/auth/login", {
         method: "POST",
         body: { email: loginEmail, password: loginPassword },
+        timeoutMs: 30000,
       });
       setStoredToken(res.token);
-      await refreshWorkspace();
+      if (res.user && res.tenant && Array.isArray(res.businesses)) {
+        applyWorkspacePayload({
+          user: res.user,
+          tenant: res.tenant,
+          businesses: res.businesses,
+          counts: res.counts,
+        });
+      } else {
+        await refreshWorkspace();
+      }
       router.replace("/conversation");
     } catch (err: any) {
       setError(err?.message || "Failed to sign in.");
@@ -33,6 +58,7 @@ export default function LoginPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting || demoLoading) return;
     setSubmitting(true);
     try {
       await signInWithCredentials(email, password);
@@ -52,6 +78,8 @@ export default function LoginPage() {
       setDemoLoading(false);
     }
   }
+
+  const busy = submitting || demoLoading;
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center px-4 py-12">
@@ -103,7 +131,7 @@ export default function LoginPage() {
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={busy}
             className="w-full py-2.5 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
             {submitting ? "Signing in..." : "Sign In"}
@@ -115,7 +143,7 @@ export default function LoginPage() {
           <button
             type="button"
             onClick={handleDemoSignIn}
-            disabled={demoLoading || submitting}
+            disabled={busy}
             className="w-full py-2 px-3 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-60 text-indigo-700 text-xs font-semibold transition-colors cursor-pointer"
           >
             {demoLoading ? "Signing in to Demo Workspace..." : "Use Demo Workspace (Acme Growth Group)"}

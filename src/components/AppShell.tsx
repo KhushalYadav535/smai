@@ -67,6 +67,7 @@ export function AppShell({
     counts,
     selectBrand,
     refreshWorkspace,
+    setUnreadNotificationsCount,
     logout,
   } = useWorkspace();
 
@@ -95,10 +96,18 @@ export function AppShell({
   }, [notifOpen, user?.id]);
 
   async function markNotificationRead(id: string) {
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+    let unreadDelta = 0;
+    setNotifications((prev) => {
+      const target = prev.find((n) => n.id === id);
+      if (target && !target.isRead) unreadDelta = -1;
+      return prev.map((n) => (n.id === id ? { ...n, isRead: true } : n));
+    });
+    if (unreadDelta !== 0) {
+      setUnreadNotificationsCount(Math.max(0, (counts.unreadNotifications || 0) + unreadDelta));
+    }
     try {
       await apiRequest(`/notifications/${id}/read`, { method: "POST" });
-      await refreshWorkspace();
+      refreshWorkspace().catch(() => {});
     } catch {
       // Ignore read sync failure on navigation
     }
@@ -108,9 +117,10 @@ export function AppShell({
     if (markingRead) return;
     setMarkingRead(true);
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setUnreadNotificationsCount(0);
     try {
       await apiRequest("/notifications/read-all", { method: "POST" });
-      await refreshWorkspace();
+      refreshWorkspace().catch(() => {});
     } catch {
       // Reload workspace state on error
     } finally {

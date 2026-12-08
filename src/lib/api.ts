@@ -64,6 +64,7 @@ export async function apiRequest<T = any>(
     body?: any;
     isFormData?: boolean;
     headers?: Record<string, string>;
+    timeoutMs?: number;
   } = {}
 ): Promise<T> {
   const token = getStoredToken();
@@ -77,15 +78,30 @@ export async function apiRequest<T = any>(
     headers["Content-Type"] = "application/json";
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    method: options.method || "GET",
-    headers,
-    body: options.isFormData
-      ? options.body
-      : options.body !== undefined
-      ? JSON.stringify(options.body)
-      : undefined,
-  });
+  const timeoutMs = options.timeoutMs ?? 45000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      method: options.method || "GET",
+      headers,
+      signal: controller.signal,
+      body: options.isFormData
+        ? options.body
+        : options.body !== undefined
+        ? JSON.stringify(options.body)
+        : undefined,
+    });
+  } catch (err: any) {
+    if (err?.name === "AbortError") {
+      throw new ApiError("Request timed out while waiting for the server. Please try again.", 408, "TIMEOUT");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {

@@ -79,10 +79,10 @@ export default function ConversationPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const creatingConvPromiseRef = useRef<Promise<string> | null>(null);
 
-  const loadConversations = useCallback(async (brandIdOverride?: string) => {
+  const loadConversations = useCallback(async (brandIdOverride?: string, silent = false) => {
     const targetBrandId = brandIdOverride || activeBrand?.id;
     if (!targetBrandId) return;
-    setLoadingThreads(true);
+    if (!silent) setLoadingThreads(true);
     try {
       const res = await apiRequest<{ conversations: ConversationSummary[] }>(
         `/conversations?brandId=${targetBrandId}`
@@ -102,7 +102,7 @@ export default function ConversationPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to load conversations.");
     } finally {
-      setLoadingThreads(false);
+      if (!silent) setLoadingThreads(false);
     }
   }, [activeBrand?.id]);
 
@@ -114,8 +114,10 @@ export default function ConversationPage() {
       }>(`/conversations/${convId}/messages`);
       setMessages(res.messages || []);
       setWorkflows(res.conversation?.workflows || []);
+      return res.conversation?.workflows || [];
     } catch (err: any) {
       setError(err?.message || "Failed to load conversation messages.");
+      return null;
     }
   }, []);
 
@@ -148,10 +150,13 @@ export default function ConversationPage() {
 
   useEffect(() => {
     if (!activeRunningWorkflow || !activeConvId) return;
-    const timer = setInterval(() => {
-      loadMessages(activeConvId);
-      refreshWorkspace();
-    }, 2500);
+    const timer = setInterval(async () => {
+      const nextWfs = await loadMessages(activeConvId);
+      const stillRunning = (nextWfs || []).some((w) => ["CREATED", "READY", "RUNNING"].includes(w.status));
+      if (!stillRunning) {
+        refreshWorkspace().catch(() => {});
+      }
+    }, 3000);
     return () => clearInterval(timer);
   }, [activeRunningWorkflow?.id, activeRunningWorkflow?.status, activeConvId, loadMessages, refreshWorkspace]);
 
@@ -215,42 +220,60 @@ export default function ConversationPage() {
       return;
     }
     setError("");
+    const previousTitle = conversations.find((c) => c.id === convId)?.title;
+    // Update thread rail immediately without waiting for network round-trip (R3)
+    setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, title: trimmed } : c)));
+    setRenamingConvId(null);
     try {
       await apiRequest(`/conversations/${convId}`, { method: "PATCH", body: { title: trimmed } });
-      setRenamingConvId(null);
-      await loadConversations();
+      loadConversations(undefined, true);
     } catch (err: any) {
+      if (previousTitle !== undefined) {
+        setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, title: previousTitle } : c)));
+      }
       setError(err?.message || "Could not rename conversation.");
     }
   }
 
   async function archiveConversation(convId: string) {
     setError("");
-    try {
-      if (activeConvId === convId) {
-        setActiveConvId(null);
+    const remaining = conversations.filter((c) => c.id !== convId);
+    setConversations(remaining);
+    if (activeConvId === convId) {
+      const nextActive = remaining[0]?.id || null;
+      setActiveConvId(nextActive);
+      if (!nextActive) {
         setMessages([]);
         setWorkflows([]);
       }
+    }
+    try {
       await apiRequest(`/conversations/${convId}`, { method: "PATCH", body: { status: "ARCHIVED" } });
-      await loadConversations();
+      loadConversations(undefined, true);
     } catch (err: any) {
       setError(err?.message || "Could not archive conversation.");
+      loadConversations(undefined, true);
     }
   }
 
   async function deleteConversation(convId: string) {
     setError("");
-    try {
-      if (activeConvId === convId) {
-        setActiveConvId(null);
+    const remaining = conversations.filter((c) => c.id !== convId);
+    setConversations(remaining);
+    if (activeConvId === convId) {
+      const nextActive = remaining[0]?.id || null;
+      setActiveConvId(nextActive);
+      if (!nextActive) {
         setMessages([]);
         setWorkflows([]);
       }
+    }
+    try {
       await apiRequest(`/conversations/${convId}`, { method: "DELETE" });
-      await loadConversations();
+      loadConversations(undefined, true);
     } catch (err: any) {
       setError(err?.message || "Could not delete conversation.");
+      loadConversations(undefined, true);
     }
   }
 

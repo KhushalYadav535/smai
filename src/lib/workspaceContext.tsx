@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { apiRequest, getStoredToken, setStoredToken } from "./api";
 
@@ -55,6 +55,18 @@ interface WorkspaceContextValue {
   counts: { unreadNotifications: number; pendingApprovals: number };
   selectBrand: (businessId: string, brandId: string) => void;
   refreshWorkspace: () => Promise<void>;
+  applyWorkspacePayload: (data: {
+    user: WorkspaceUser;
+    tenant: TenantInfo;
+    businesses: BusinessSummary[];
+    counts?: {
+      unreadNotifications: number;
+      pendingApprovals: number;
+      pendingApprovalsByBrand?: Record<string, number>;
+    };
+  }) => void;
+  adjustPendingApprovals: (brandId: string, delta: number) => void;
+  setUnreadNotificationsCount: (count: number) => void;
   logout: () => void;
 }
 
@@ -76,29 +88,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     pendingApprovals: number;
     pendingApprovalsByBrand?: Record<string, number>;
   }>({ unreadNotifications: 0, pendingApprovals: 0, pendingApprovalsByBrand: {} });
+  const inFlightRefreshRef = useRef<Promise<void> | null>(null);
 
-  const refreshWorkspace = useCallback(async () => {
-    const token = getStoredToken();
-    if (!token) {
-      setUser(null);
-      setTenant(null);
-      setBusinesses([]);
-      setLoading(false);
-      return;
-    }
-
-    try {
-      const data = await apiRequest<{
-        user: WorkspaceUser;
-        tenant: TenantInfo;
-        businesses: BusinessSummary[];
-        counts: {
-          unreadNotifications: number;
-          pendingApprovals: number;
-          pendingApprovalsByBrand?: Record<string, number>;
-        };
-      }>("/me");
-
+  const applyWorkspacePayload = useCallback(
+    (data: {
+      user: WorkspaceUser;
+      tenant: TenantInfo;
+      businesses: BusinessSummary[];
+      counts?: {
+        unreadNotifications: number;
+        pendingApprovals: number;
+        pendingApprovalsByBrand?: Record<string, number>;
+      };
+    }) => {
       setUser(data.user);
       setTenant(data.tenant);
       setBusinesses(data.businesses);
@@ -127,15 +129,75 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         setActiveBrandId(resolvedBrand.id);
         localStorage.setItem("smm_active_brand_id", resolvedBrand.id);
       }
-    } catch {
-      setStoredToken(null);
+      setLoading(false);
+    },
+    []
+  );
+
+  const adjustPendingApprovals = useCallback((brandId: string, delta: number) => {
+    if (!brandId || delta === 0) return;
+    setRawCounts((prev) => {
+      const byBrand = { ...(prev.pendingApprovalsByBrand || {}) };
+      const currentBrandCount = byBrand[brandId] ?? 0;
+      const nextBrandCount = Math.max(0, currentBrandCount + delta);
+      byBrand[brandId] = nextBrandCount;
+      const diff = nextBrandCount - currentBrandCount;
+      return {
+        ...prev,
+        pendingApprovals: Math.max(0, (prev.pendingApprovals || 0) + diff),
+        pendingApprovalsByBrand: byBrand,
+      };
+    });
+  }, []);
+
+  const setUnreadNotificationsCount = useCallback((count: number) => {
+    setRawCounts((prev) => ({
+      ...prev,
+      unreadNotifications: Math.max(0, count),
+    }));
+  }, []);
+
+  const refreshWorkspace = useCallback(async () => {
+    const token = getStoredToken();
+    if (!token) {
       setUser(null);
       setTenant(null);
       setBusinesses([]);
-    } finally {
       setLoading(false);
+      return;
     }
-  }, []);
+
+    if (inFlightRefreshRef.current) {
+      return inFlightRefreshRef.current;
+    }
+
+    const promise = apiRequest<{
+      user: WorkspaceUser;
+      tenant: TenantInfo;
+      businesses: BusinessSummary[];
+      counts: {
+        unreadNotifications: number;
+        pendingApprovals: number;
+        pendingApprovalsByBrand?: Record<string, number>;
+      };
+    }>("/me")
+      .then((data) => {
+        applyWorkspacePayload(data);
+      })
+      .catch(() => {
+        setStoredToken(null);
+        setUser(null);
+        setTenant(null);
+        setBusinesses([]);
+      })
+      .finally(() => {
+        inFlightRefreshRef.current = null;
+        setLoading(false);
+      });
+
+    inFlightRefreshRef.current = promise;
+    return promise;
+  }, [applyWorkspacePayload]);
 
   useEffect(() => {
     refreshWorkspace();
@@ -195,6 +257,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         counts,
         selectBrand,
         refreshWorkspace,
+        applyWorkspacePayload,
+        adjustPendingApprovals,
+        setUnreadNotificationsCount,
         logout,
       }}
     >

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Calendar, Edit3, Loader2, Megaphone, MessageSquarePlus, Plus, Send, Sparkles, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -38,11 +38,14 @@ interface CampaignRecord {
 }
 
 export default function CampaignsPage() {
-  const { activeBrand, refreshWorkspace } = useWorkspace();
+  const { activeBrand, refreshWorkspace, adjustPendingApprovals } = useWorkspace();
   const [campaigns, setCampaigns] = useState<CampaignRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selectedId;
   const [selectedVersionNum, setSelectedVersionNum] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -69,31 +72,32 @@ export default function CampaignsPage() {
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
 
-  const loadCampaigns = useCallback(async () => {
-    if (!activeBrand) return;
-    setLoading(true);
+  const loadCampaigns = useCallback(async (silent = false) => {
+    const brandId = activeBrand?.id;
+    if (!brandId) return;
+    if (!silent) setLoading(true);
     try {
       const res = await apiRequest<{ campaigns: CampaignRecord[] }>(
-        `/brands/${activeBrand.id}/campaigns`
+        `/brands/${brandId}/campaigns`
       );
       setCampaigns(res.campaigns || []);
       if (res.campaigns.length > 0) {
-        setSelectedId((prev) =>
-          res.campaigns.some((c) => c.id === prev) ? prev : res.campaigns[0].id
-        );
+        const currentSelected = selectedIdRef.current;
+        const target = res.campaigns.find((c) => c.id === currentSelected) || res.campaigns[0];
+        setSelectedId(target.id);
       } else {
         setSelectedId(null);
       }
     } catch (err: any) {
       setError(err?.message || "Failed to load campaigns.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [activeBrand]);
+  }, [activeBrand?.id]);
 
   useEffect(() => {
     setSelectedId(null);
-    loadCampaigns();
+    loadCampaigns(false);
   }, [activeBrand?.id, loadCampaigns]);
 
   const activeCampaign = campaigns.find((c) => c.id === selectedId) || null;
@@ -171,13 +175,16 @@ export default function CampaignsPage() {
     setDeletingId(campaignId);
     setError("");
     try {
+      const wasInReview = campaigns.find((c) => c.id === campaignId)?.status === "IN_REVIEW";
       await apiRequest(`/campaigns/${campaignId}`, { method: "DELETE" });
       if (selectedId === campaignId) {
         setSelectedId(null);
       }
+      setCampaigns((prev) => prev.filter((c) => c.id !== campaignId));
+      if (wasInReview && activeBrand?.id) adjustPendingApprovals(activeBrand.id, -1);
       setBanner("Campaign deleted.");
-      await loadCampaigns();
-      await refreshWorkspace();
+      loadCampaigns(true);
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to delete campaign.");
     } finally {
@@ -186,26 +193,50 @@ export default function CampaignsPage() {
   }
 
   async function handleStatusTransition(status: string) {
-    if (!activeCampaign) return;
+    if (!activeCampaign || updatingStatus) return;
+    setUpdatingStatus(true);
+    setError("");
+    const targetId = activeCampaign.id;
+    const prevStatus = activeCampaign.status;
+    setCampaigns((prev) => prev.map((c) => (c.id === targetId ? { ...c, status } : c)));
     try {
-      await apiRequest(`/campaigns/${activeCampaign.id}`, {
+      const res = await apiRequest<{ campaign: CampaignRecord }>(`/campaigns/${targetId}`, {
         method: "PATCH",
         body: { status },
       });
-      setBanner(`Campaign moved to ${status}. Note: READY means prepared for launch, not automatically published.`);
-      await loadCampaigns();
+      if (res.campaign) {
+        setCampaigns((prev) => prev.map((c) => (c.id === targetId ? { ...c, ...res.campaign } : c)));
+      }
+      setBanner(
+        status === "CANCELLED"
+          ? "Campaign cancelled."
+          : `Campaign moved to ${status}. Note: READY means prepared for launch, not automatically published.`
+      );
+      if (status === "CANCELLED" && prevStatus === "IN_REVIEW" && activeBrand?.id) {
+        adjustPendingApprovals(activeBrand.id, -1);
+      }
+      if (status === "CANCELLED") {
+        refreshWorkspace().catch(() => {});
+      }
     } catch (err: any) {
+      setCampaigns((prev) => prev.map((c) => (c.id === targetId ? { ...c, status: prevStatus } : c)));
       setError(err?.message || "Could not update campaign state.");
+    } finally {
+      setUpdatingStatus(false);
     }
   }
 
   async function submitApproval() {
-    if (!activeCampaign) return;
+    if (!activeCampaign || !activeBrand) return;
     try {
       await apiRequest(`/campaigns/${activeCampaign.id}/submit`, { method: "POST" });
+      setCampaigns((prev) =>
+        prev.map((c) => (c.id === activeCampaign.id ? { ...c, status: "IN_REVIEW" } : c))
+      );
+      adjustPendingApprovals(activeBrand.id, 1);
       setBanner(`Submitted "${activeCampaign.name}" for human approval.`);
-      await loadCampaigns();
-      await refreshWorkspace();
+      loadCampaigns(true);
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to submit campaign.");
     }
@@ -285,7 +316,7 @@ export default function CampaignsPage() {
       actions={
         <div className="flex gap-2">
           <button
-            onClick={loadCampaigns}
+            onClick={() => loadCampaigns(false)}
             className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 cursor-pointer"
           >
             Refresh
@@ -437,9 +468,10 @@ export default function CampaignsPage() {
                   {!["COMPLETED", "CANCELLED"].includes(activeCampaign.status) && (
                     <button
                       onClick={() => handleStatusTransition("CANCELLED")}
-                      className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold cursor-pointer"
+                      disabled={updatingStatus}
+                      className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                     >
-                      Cancel Campaign
+                      {updatingStatus ? "Updating..." : "Cancel Campaign"}
                     </button>
                   )}
                   <button

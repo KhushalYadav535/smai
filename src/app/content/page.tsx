@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Calendar,
   CheckCircle2,
@@ -183,12 +183,15 @@ const CHAR_LIMITS: Record<string, number> = {
 };
 
 export default function ContentStudioPage() {
-  const { activeBrand, refreshWorkspace } = useWorkspace();
+  const { activeBrand, refreshWorkspace, adjustPendingApprovals } = useWorkspace();
   const [tab, setTab] = useState<"library" | "plans" | "calendar" | "assets">("library");
+  const [readinessView, setReadinessView] = useState(false);
   const [items, setItems] = useState<ContentItem[]>([]);
   const [contentPlans, setContentPlans] = useState<any[]>([]);
   const [assets, setAssets] = useState<CreativeAsset[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selectedId;
   const [selectedVer, setSelectedVer] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
@@ -223,21 +226,36 @@ export default function ContentStudioPage() {
     submitForApproval: true,
   });
 
-  const loadContent = useCallback(async () => {
-    if (!activeBrand) return;
-    setLoading(true);
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const t = sp.get("tab");
+      if (t === "library" || t === "plans" || t === "calendar" || t === "assets") {
+        setTab(t);
+      }
+      if (sp.get("readiness") === "1") {
+        setReadinessView(true);
+      }
+    }
+  }, []);
+
+  const loadContent = useCallback(async (silent = false) => {
+    const brandId = activeBrand?.id;
+    if (!brandId) return;
+    if (!silent) setLoading(true);
     try {
       const [contentRes, assetsRes, plansRes] = await Promise.all([
-        apiRequest<{ contentItems: ContentItem[] }>(`/brands/${activeBrand.id}/content`),
-        apiRequest<{ assets: CreativeAsset[] }>(`/brands/${activeBrand.id}/assets`),
-        apiRequest<{ contentPlans: any[] }>(`/brands/${activeBrand.id}/content-plans`),
+        apiRequest<{ contentItems: ContentItem[] }>(`/brands/${brandId}/content`),
+        apiRequest<{ assets: CreativeAsset[] }>(`/brands/${brandId}/assets`),
+        apiRequest<{ contentPlans: any[] }>(`/brands/${brandId}/content-plans`),
       ]);
       setItems(contentRes.contentItems || []);
       setAssets(assetsRes.assets || []);
       setContentPlans(plansRes.contentPlans || []);
       if (contentRes.contentItems.length > 0) {
+        const currentSelected = selectedIdRef.current;
         const target =
-          contentRes.contentItems.find((i) => i.id === selectedId) || contentRes.contentItems[0];
+          contentRes.contentItems.find((i) => i.id === currentSelected) || contentRes.contentItems[0];
         setSelectedId(target.id);
         setSelectedVer(target.currentVersion);
       } else {
@@ -247,18 +265,24 @@ export default function ContentStudioPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to load Content Studio.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [activeBrand, selectedId]);
+  }, [activeBrand?.id]);
 
   useEffect(() => {
     setSelectedId(null);
-    loadContent();
-  }, [activeBrand?.id]);
+    loadContent(false);
+  }, [activeBrand?.id, loadContent]);
 
   const activeItem = items.find((i) => i.id === selectedId) || null;
   const activeVersion =
     activeItem?.versions.find((v) => v.version === selectedVer) || activeItem?.versions[0] || null;
+  const latestApprovedVersion =
+    activeItem?.versions.find((v) => ["APPROVED", "READY"].includes(v.status)) || null;
+  const exportableVersionNum =
+    activeVersion && ["APPROVED", "READY"].includes(activeVersion.status)
+      ? activeVersion.version
+      : latestApprovedVersion?.version ?? (activeItem && ["APPROVED", "READY"].includes(activeItem.status) ? activeItem.currentVersion : null);
 
   async function handleCreateContent(e: React.FormEvent) {
     e.preventDefault();
@@ -266,22 +290,27 @@ export default function ContentStudioPage() {
     setCreating(true);
     setError("");
     try {
+      const submittedForApproval = Boolean(form.submitForApproval);
       const res = await apiRequest<{ contentItem: ContentItem }>(
         `/brands/${activeBrand.id}/content`,
         {
           method: "POST",
           body: {
             ...form,
+            platforms: Array.from(new Set(form.platforms)),
             scheduledFor: form.scheduledFor || null,
           },
         }
       );
       setCreateOpen(false);
       setForm({ ...form, topic: "", objective: "" });
-      setBanner(`Created "${res.contentItem.topic}" v${res.contentItem.currentVersion}.`);
+      setItems((prev) => [res.contentItem, ...prev.filter((i) => i.id !== res.contentItem.id)]);
       setSelectedId(res.contentItem.id);
-      await loadContent();
-      await refreshWorkspace();
+      setSelectedVer(res.contentItem.currentVersion);
+      setBanner(`Created "${res.contentItem.topic}" v${res.contentItem.currentVersion}.`);
+      if (submittedForApproval) adjustPendingApprovals(activeBrand.id, 1);
+      loadContent(true);
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to generate content.");
     } finally {
@@ -305,7 +334,7 @@ export default function ContentStudioPage() {
 
       await apiRequest("/assets/upload", { method: "POST", body: fd, isFormData: true });
       setBanner(`Uploaded "${file.name}" with draft AI caption & tag suggestions.`);
-      await loadContent();
+      await loadContent(true);
     } catch (err: any) {
       setError(err?.message || "Image upload failed.");
     } finally {
@@ -318,7 +347,7 @@ export default function ContentStudioPage() {
     try {
       await apiRequest(`/assets/${assetId}/confirm-metadata`, { method: "POST", body: {} });
       setBanner("AI asset metadata confirmed.");
-      await loadContent();
+      await loadContent(true);
     } catch (err: any) {
       setError(err?.message || "Failed to confirm metadata.");
     }
@@ -347,11 +376,13 @@ export default function ContentStudioPage() {
         },
       });
       setEditing(false);
+      setItems((prev) => prev.map((i) => (i.id === res.contentItem.id ? res.contentItem : i)));
+      setSelectedVer(res.contentItem.currentVersion);
       setBanner(
         `Saved version v${res.contentItem.currentVersion} (${res.contentItem.status}). Edited approved content requires fresh approval.`
       );
-      await loadContent();
-      await refreshWorkspace();
+      loadContent(true);
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Update failed.");
     } finally {
@@ -369,9 +400,10 @@ export default function ContentStudioPage() {
         setSelectedId(null);
         setSelectedVer(null);
       }
+      setItems((prev) => prev.filter((i) => i.id !== contentId));
       setBanner("Content item deleted.");
-      await loadContent();
-      await refreshWorkspace();
+      loadContent(true);
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to delete content item.");
     } finally {
@@ -385,8 +417,9 @@ export default function ContentStudioPage() {
     setError("");
     try {
       await apiRequest(`/content-plans/${planId}`, { method: "DELETE" });
+      setContentPlans((prev) => prev.filter((p) => p.id !== planId));
       setBanner("Content plan deleted.");
-      await loadContent();
+      loadContent(true);
     } catch (err: any) {
       setError(err?.message || "Failed to delete content plan.");
     } finally {
@@ -400,8 +433,9 @@ export default function ContentStudioPage() {
     setError("");
     try {
       await apiRequest(`/assets/${assetId}`, { method: "DELETE" });
+      setAssets((prev) => prev.filter((a) => a.id !== assetId));
       setBanner("Creative asset deleted.");
-      await loadContent();
+      loadContent(true);
     } catch (err: any) {
       setError(err?.message || "Failed to delete asset.");
     } finally {
@@ -418,8 +452,10 @@ export default function ContentStudioPage() {
         `/content/${activeItem.id}/generate-variants`,
         { method: "POST", body: { coreCopy: activeVersion?.coreCopy } }
       );
+      setItems((prev) => prev.map((i) => (i.id === res.contentItem.id ? res.contentItem : i)));
+      setSelectedVer(res.contentItem.currentVersion);
       setBanner(`Regenerated platform variants as v${res.contentItem.currentVersion}.`);
-      await loadContent();
+      loadContent(true);
     } catch (err: any) {
       setError(err?.message || "Variant regeneration failed.");
     } finally {
@@ -442,7 +478,7 @@ export default function ContentStudioPage() {
         },
       });
       setBanner("Generated and attached a new AI visual concept card.");
-      await loadContent();
+      await loadContent(true);
     } catch (err: any) {
       setError(err?.message || "Visual concept generation failed.");
     } finally {
@@ -462,7 +498,7 @@ export default function ContentStudioPage() {
       });
       setPlanObjective("");
       setBanner("Content plan created by Content Strategist.");
-      await loadContent();
+      await loadContent(true);
     } catch (err: any) {
       setError(err?.message || "Failed to generate content plan.");
     } finally {
@@ -471,21 +507,23 @@ export default function ContentStudioPage() {
   }
 
   async function submitApproval() {
-    if (!activeItem) return;
+    if (!activeItem || !activeBrand) return;
     try {
       await apiRequest(`/content/${activeItem.id}/submit`, { method: "POST" });
       setBanner(`Submitted v${activeItem.currentVersion} for approval.`);
-      await loadContent();
-      await refreshWorkspace();
+      adjustPendingApprovals(activeBrand.id, 1);
+      await loadContent(true);
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Submit failed.");
     }
   }
 
-  async function openExportPackage() {
+  async function openExportPackage(versionNum?: number | null) {
     if (!activeItem) return;
     try {
-      const res = await apiRequest<{ exportPackage: any }>(`/content/${activeItem.id}/export`);
+      const qs = versionNum ? `?version=${versionNum}` : "";
+      const res = await apiRequest<{ exportPackage: any }>(`/content/${activeItem.id}/export${qs}`);
       setExportPreview(res.exportPackage);
     } catch (err: any) {
       setError(err?.message || "Export failed.");
@@ -551,6 +589,33 @@ export default function ContentStudioPage() {
       {error && (
         <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700">
           {error}
+        </div>
+      )}
+
+      {readinessView && !loading && (
+        <div className="mb-5 p-4 rounded-2xl bg-teal-50/70 border border-teal-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-teal-900 space-y-0.5">
+            <div className="font-bold text-sm">Publishing Readiness Overview</div>
+            <div>
+              {(() => {
+                const exportableItems = items.filter(
+                  (i) =>
+                    ["APPROVED", "READY"].includes(i.status) ||
+                    i.versions.some((v) => ["APPROVED", "READY"].includes(v.status))
+                );
+                return exportableItems.length > 0
+                  ? `${exportableItems.length} content item(s) have an APPROVED or READY version ready for manual Export Ready Package.`
+                  : "No content versions are APPROVED or READY for export yet. Submit a draft and approve it in Approvals to unlock Export Ready Package.";
+              })()}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReadinessView(false)}
+            className="px-2.5 py-1 rounded-lg border border-teal-300 bg-white text-xs font-semibold text-teal-800 hover:bg-teal-100 cursor-pointer"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
@@ -775,19 +840,26 @@ export default function ContentStudioPage() {
                   setSelectedVer(item.currentVersion);
                   setEditing(false);
                 }}
-                className={`w-full text-left p-4 rounded-xl border transition-all cursor-pointer ${
+                className={`w-full text-left p-3.5 rounded-xl border transition-all cursor-pointer flex items-center gap-3 ${
                   activeItem?.id === item.id
                     ? "bg-white border-indigo-400 ring-2 ring-indigo-500/10"
                     : "bg-white border-slate-200 hover:border-slate-300"
                 }`}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="font-semibold text-sm text-slate-900 line-clamp-1">{item.topic}</div>
-                  <StatusBadge status={item.status} />
-                </div>
-                <div className="text-xs text-slate-500 mt-1.5 flex items-center justify-between">
-                  <span>{(item.platforms || []).join(", ")}</span>
-                  <span>v{item.currentVersion}</span>
+                {item.assets && item.assets.length > 0 && (
+                  <div className="w-16 h-12 rounded-lg overflow-hidden border border-slate-200 shrink-0 bg-slate-50">
+                    <AssetThumbnail asset={item.assets[0]} heightClass="h-12" />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="font-semibold text-sm text-slate-900 line-clamp-1">{item.topic}</div>
+                    <StatusBadge status={item.status} />
+                  </div>
+                  <div className="text-xs text-slate-500 mt-1.5 flex items-center justify-between">
+                    <span>{(item.platforms || []).join(", ")}</span>
+                    <span>v{item.currentVersion}</span>
+                  </div>
                 </div>
               </button>
             ))}
@@ -869,14 +941,25 @@ export default function ContentStudioPage() {
                       <Send className="h-3.5 w-3.5" /> Submit
                     </button>
                   )}
-                  {["APPROVED", "READY"].includes(activeItem.status) && (
-                    <button
-                      onClick={openExportPackage}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold cursor-pointer"
-                    >
-                      <Download className="h-3.5 w-3.5" /> Export Ready Package
-                    </button>
-                  )}
+                  <button
+                    onClick={() => openExportPackage(exportableVersionNum)}
+                    disabled={!exportableVersionNum}
+                    title={
+                      exportableVersionNum
+                        ? `Export approved v${exportableVersionNum} ready package`
+                        : "Approve this content version in Approvals first to enable Export Ready Package"
+                    }
+                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                      exportableVersionNum
+                        ? "bg-teal-600 hover:bg-teal-700 text-white cursor-pointer"
+                        : "bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed"
+                    }`}
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {exportableVersionNum && activeVersion && !["APPROVED", "READY"].includes(activeVersion.status)
+                      ? `Export Ready Package (v${exportableVersionNum})`
+                      : "Export Ready Package"}
+                  </button>
                   <button
                     onClick={() => deleteContentItem(activeItem.id)}
                     disabled={deletingId === activeItem.id}
@@ -1116,20 +1199,27 @@ export default function ContentStudioPage() {
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">Platforms</label>
               <div className="flex flex-wrap gap-2">
-                {["LINKEDIN", "INSTAGRAM", "FACEBOOK", "X"].map((p) => (
-                  <button
-                    type="button"
-                    key={p}
-                    onClick={() => togglePlatform(p)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
-                      form.platforms.includes(p)
-                        ? "bg-indigo-600 text-white border-indigo-600"
-                        : "bg-white text-slate-600 border-slate-200"
-                    }`}
-                  >
-                    {p}
-                  </button>
-                ))}
+                {["LINKEDIN", "INSTAGRAM", "FACEBOOK", "X"].map((p) => {
+                  const checked = form.platforms.includes(p);
+                  return (
+                    <label
+                      key={p}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer select-none ${
+                        checked
+                          ? "bg-indigo-600 text-white border-indigo-600"
+                          : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => togglePlatform(p)}
+                        className="h-3.5 w-3.5 rounded accent-white"
+                      />
+                      <span>{p}</span>
+                    </label>
+                  );
+                })}
               </div>
             </div>
             <div className="space-y-2 text-xs text-slate-700">

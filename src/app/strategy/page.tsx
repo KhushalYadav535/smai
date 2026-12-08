@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   Compass,
@@ -51,9 +51,11 @@ interface StrategyRecord {
 }
 
 export default function StrategyPage() {
-  const { activeBrand, refreshWorkspace } = useWorkspace();
+  const { activeBrand, refreshWorkspace, adjustPendingApprovals } = useWorkspace();
   const [strategies, setStrategies] = useState<StrategyRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selectedId;
   const [selectedVersionNum, setSelectedVersionNum] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [aiModalOpen, setAiModalOpen] = useState(false);
@@ -76,16 +78,18 @@ export default function StrategyPage() {
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
 
-  const loadStrategies = useCallback(async () => {
-    if (!activeBrand) return;
-    setLoading(true);
+  const loadStrategies = useCallback(async (silent = false) => {
+    const brandId = activeBrand?.id;
+    if (!brandId) return;
+    if (!silent) setLoading(true);
     try {
       const res = await apiRequest<{ strategies: StrategyRecord[] }>(
-        `/brands/${activeBrand.id}/strategies`
+        `/brands/${brandId}/strategies`
       );
       setStrategies(res.strategies || []);
       if (res.strategies.length > 0) {
-        const target = res.strategies.find((s) => s.id === selectedId) || res.strategies[0];
+        const currentSelected = selectedIdRef.current;
+        const target = res.strategies.find((s) => s.id === currentSelected) || res.strategies[0];
         setSelectedId(target.id);
         setSelectedVersionNum(target.currentVersion);
       } else {
@@ -95,14 +99,14 @@ export default function StrategyPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to load marketing strategies.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [activeBrand, selectedId]);
+  }, [activeBrand?.id]);
 
   useEffect(() => {
     setSelectedId(null);
-    loadStrategies();
-  }, [activeBrand?.id]);
+    loadStrategies(false);
+  }, [activeBrand?.id, loadStrategies]);
 
   const activeStrategy = strategies.find((s) => s.id === selectedId) || null;
   const activeVersion =
@@ -213,10 +217,12 @@ export default function StrategyPage() {
         },
       });
       setEditing(false);
+      setStrategies((prev) => prev.map((s) => (s.id === res.strategy.id ? res.strategy : s)));
+      setSelectedVersionNum(res.strategy.currentVersion);
       setBanner(
         `Saved strategy v${res.strategy.currentVersion} as DRAFT. Submit for approval when ready.`
       );
-      await loadStrategies();
+      loadStrategies(true);
     } catch (err: any) {
       setError(err?.message || "Failed to update strategy.");
     }
@@ -228,8 +234,8 @@ export default function StrategyPage() {
     try {
       await apiRequest(`/strategies/${activeStrategy.id}/activate`, { method: "POST" });
       setBanner(`${activeStrategy.title} is now the ACTIVE strategy for ${activeBrand?.name}.`);
-      await loadStrategies();
-      await refreshWorkspace();
+      await loadStrategies(true);
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to activate strategy.");
     }
@@ -238,27 +244,34 @@ export default function StrategyPage() {
   async function deleteStrategy(strategyId: string) {
     setError("");
     try {
+      const wasInReview = strategies.find((s) => s.id === strategyId)?.status === "IN_REVIEW";
       await apiRequest(`/strategies/${strategyId}`, { method: "DELETE" });
       if (selectedId === strategyId) {
         setSelectedId(null);
         setSelectedVersionNum(null);
       }
+      setStrategies((prev) => prev.filter((s) => s.id !== strategyId));
+      if (wasInReview && activeBrand?.id) adjustPendingApprovals(activeBrand.id, -1);
       setBanner("Marketing strategy deleted.");
-      await loadStrategies();
-      await refreshWorkspace();
+      loadStrategies(true);
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to delete strategy.");
     }
   }
 
   async function submitForApproval() {
-    if (!activeStrategy) return;
+    if (!activeStrategy || !activeBrand) return;
     setError("");
     try {
       await apiRequest(`/strategies/${activeStrategy.id}/submit`, { method: "POST" });
+      setStrategies((prev) =>
+        prev.map((s) => (s.id === activeStrategy.id ? { ...s, status: "IN_REVIEW" } : s))
+      );
+      adjustPendingApprovals(activeBrand.id, 1);
       setBanner(`Submitted ${activeStrategy.title} v${activeStrategy.currentVersion} for approval.`);
-      await loadStrategies();
-      await refreshWorkspace();
+      loadStrategies(true);
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to submit strategy.");
     }

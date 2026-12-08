@@ -41,7 +41,10 @@ export default function ResponsesPage() {
   const [submitting, setSubmitting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState("");
+  const [redraftingId, setRedraftingId] = useState<string | null>(null);
+  const [savingId, setSavingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
 
   const [form, setForm] = useState({
@@ -52,23 +55,24 @@ export default function ResponsesPage() {
     messageText: "",
   });
 
-  const loadInteractions = useCallback(async () => {
-    if (!activeBrand) return;
-    setLoading(true);
+  const loadInteractions = useCallback(async (silent = false) => {
+    const brandId = activeBrand?.id;
+    if (!brandId) return;
+    if (!silent) setLoading(true);
     try {
       const res = await apiRequest<{ interactions: Interaction[] }>(
-        `/brands/${activeBrand.id}/interactions`
+        `/brands/${brandId}/interactions`
       );
       setInteractions(res.interactions || []);
     } catch (err: any) {
       setError(err?.message || "Failed to load interactions.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, [activeBrand]);
+  }, [activeBrand?.id]);
 
   useEffect(() => {
-    loadInteractions();
+    loadInteractions(false);
   }, [loadInteractions]);
 
   async function handleAdd(e: React.FormEvent) {
@@ -76,8 +80,9 @@ export default function ResponsesPage() {
     if (!activeBrand) return;
     setSubmitting(true);
     setError("");
+    setBanner("");
     try {
-      await apiRequest(`/brands/${activeBrand.id}/interactions`, {
+      const res = await apiRequest<{ interaction: Interaction }>(`/brands/${activeBrand.id}/interactions`, {
         method: "POST",
         body: { ...form, autoDraft: true },
       });
@@ -89,7 +94,9 @@ export default function ResponsesPage() {
         authorHandle: "",
         messageText: "",
       });
-      await loadInteractions();
+      setInteractions((prev) => [res.interaction, ...prev]);
+      setBanner("Interaction classified and draft reply generated.");
+      loadInteractions(true);
     } catch (err: any) {
       setError(err?.message || "Failed to classify and draft reply.");
     } finally {
@@ -98,24 +105,40 @@ export default function ResponsesPage() {
   }
 
   async function regenerateDraft(id: string) {
+    if (redraftingId) return;
+    setRedraftingId(id);
+    setError("");
+    setBanner("");
     try {
-      await apiRequest(`/interactions/${id}/draft`, { method: "POST" });
-      await loadInteractions();
+      const res = await apiRequest<{ interaction: Interaction }>(`/interactions/${id}/draft`, {
+        method: "POST",
+      });
+      setInteractions((prev) => prev.map((it) => (it.id === id ? res.interaction : it)));
+      setBanner("Generated a fresh alternative draft reply.");
     } catch (err: any) {
       setError(err?.message || "Failed to regenerate draft.");
+    } finally {
+      setRedraftingId(null);
     }
   }
 
   async function saveReview(id: string, status = "REVIEWED") {
+    if (savingId) return;
+    setSavingId(id);
+    setError("");
+    setBanner("");
     try {
-      await apiRequest(`/interactions/${id}`, {
+      const res = await apiRequest<{ interaction: Interaction }>(`/interactions/${id}`, {
         method: "PATCH",
         body: { draftReply: replyDraft, status },
       });
+      setInteractions((prev) => prev.map((it) => (it.id === id ? res.interaction : it)));
       setEditingId(null);
-      await loadInteractions();
+      setBanner(`Marked reply as ${status}.`);
     } catch (err: any) {
       setError(err?.message || "Failed to save reviewed reply.");
+    } finally {
+      setSavingId(null);
     }
   }
 
@@ -127,10 +150,12 @@ export default function ResponsesPage() {
 
   async function deleteInteraction(id: string) {
     try {
+      setInteractions((prev) => prev.filter((it) => it.id !== id));
       await apiRequest(`/interactions/${id}`, { method: "DELETE" });
-      await loadInteractions();
+      setBanner("Interaction deleted.");
     } catch (err: any) {
       setError(err?.message || "Failed to delete interaction.");
+      loadInteractions(true);
     }
   }
 
@@ -157,6 +182,11 @@ export default function ResponsesPage() {
         </span>
       </div>
 
+      {banner && (
+        <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-800">
+          {banner}
+        </div>
+      )}
       {error && (
         <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700">
           {error}
@@ -241,9 +271,11 @@ export default function ResponsesPage() {
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => regenerateDraft(item.id)}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-indigo-700 cursor-pointer"
+                        disabled={redraftingId === item.id}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-indigo-700 disabled:opacity-50 cursor-pointer"
                       >
-                        <RefreshCw className="h-3.5 w-3.5" /> Redraft
+                        <RefreshCw className={`h-3.5 w-3.5 ${redraftingId === item.id ? "animate-spin" : ""}`} />
+                        {redraftingId === item.id ? "Redrafting..." : "Redraft"}
                       </button>
                       <button
                         onClick={() => copyReply(item.id, item.draftReply || "")}

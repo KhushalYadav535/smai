@@ -91,8 +91,9 @@ interface ProposalItem {
 }
 
 export default function ActivitiesPage() {
-  const { activeBrand, refreshWorkspace } = useWorkspace();
+  const { activeBrand, user: currentUser, refreshWorkspace, adjustPendingApprovals } = useWorkspace();
   const [tab, setTab] = useState<"activities" | "approvals" | "learning" | "audit">("activities");
+  const [auditScope, setAuditScope] = useState<"brand" | "tenant">("brand");
   const [filter, setFilter] = useState("ALL");
   const [activities, setActivities] = useState<ActivityWorkflow[]>([]);
   const [approvals, setApprovals] = useState<ApprovalItem[]>([]);
@@ -126,21 +127,26 @@ export default function ActivitiesPage() {
     }
   }, []);
 
-  const loadAll = useCallback(async (manual = false) => {
-    if (!activeBrand) return;
+  const loadAll = useCallback(async (manual = false, silent = false) => {
+    const brandId = activeBrand?.id;
+    if (!brandId) return;
     if (manual) {
       setRefreshing(true);
-    } else {
+    } else if (!silent) {
       setLoading(true);
     }
     try {
+      const auditUrl =
+        auditScope === "tenant"
+          ? "/audit-logs?scope=tenant"
+          : `/audit-logs?brandId=${brandId}`;
       const [actRes, appRes, skillRes, propRes, agentRes, auditRes] = await Promise.all([
-        apiRequest<{ activities: ActivityWorkflow[] }>(`/activities?brandId=${activeBrand.id}`),
-        apiRequest<{ approvals: ApprovalItem[] }>(`/approvals?brandId=${activeBrand.id}`),
-        apiRequest<{ skills: SkillItem[] }>(`/skills?brandId=${activeBrand.id}`),
-        apiRequest<{ proposals: ProposalItem[] }>(`/learning/proposals?brandId=${activeBrand.id}`),
+        apiRequest<{ activities: ActivityWorkflow[] }>(`/activities?brandId=${brandId}`),
+        apiRequest<{ approvals: ApprovalItem[] }>(`/approvals?brandId=${brandId}`),
+        apiRequest<{ skills: SkillItem[] }>(`/skills?brandId=${brandId}`),
+        apiRequest<{ proposals: ProposalItem[] }>(`/learning/proposals?brandId=${brandId}`),
         apiRequest<{ agents: any[] }>("/agents"),
-        apiRequest<{ auditLogs: any[] }>(`/audit-logs?brandId=${activeBrand.id}`),
+        apiRequest<{ auditLogs: any[] }>(auditUrl),
       ]);
       setActivities(actRes.activities || []);
       setApprovals(appRes.approvals || []);
@@ -162,11 +168,11 @@ export default function ActivitiesPage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [activeBrand, selectedSkillId]);
+  }, [activeBrand?.id, auditScope]);
 
   useEffect(() => {
-    loadAll(false);
-  }, [activeBrand?.id]);
+    loadAll(false, false);
+  }, [loadAll]);
 
   async function handleApprovalDecision(e: React.FormEvent) {
     e.preventDefault();
@@ -177,6 +183,7 @@ export default function ActivitiesPage() {
     const chosenDecision = decisionModal.decision;
     const chosenTitle = decisionModal.approval.title;
     const chosenVer = decisionModal.approval.objectVersion;
+    const brandId = activeBrand?.id || "";
     try {
       await apiRequest(`/approvals/${targetId}/decision`, {
         method: "POST",
@@ -188,15 +195,18 @@ export default function ActivitiesPage() {
       setApprovals((prev) =>
         prev.map((a) => (a.id === targetId ? { ...a, status: chosenDecision } : a))
       );
+      if (brandId) adjustPendingApprovals(brandId, -1);
       setBanner(`Decision "${chosenDecision}" recorded for ${chosenTitle} v${chosenVer}.`);
       setDecisionModal(null);
       setDecisionComment("");
-      await Promise.all([loadAll(false), refreshWorkspace()]);
+      loadAll(false, true);
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Approval decision failed.");
       setDecisionModal(null);
       setDecisionComment("");
-      await Promise.all([loadAll(false), refreshWorkspace()]);
+      loadAll(false, true);
+      refreshWorkspace().catch(() => {});
     } finally {
       setDeciding(false);
     }
@@ -206,13 +216,16 @@ export default function ActivitiesPage() {
     if (withdrawingId) return;
     setWithdrawingId(approvalId);
     setError("");
+    const brandId = activeBrand?.id || "";
     try {
       await apiRequest(`/approvals/${approvalId}`, { method: "DELETE" });
       setApprovals((prev) =>
         prev.map((a) => (a.id === approvalId ? { ...a, status: "WITHDRAWN" } : a))
       );
+      if (brandId) adjustPendingApprovals(brandId, -1);
       setBanner("Pending approval withdrawn.");
-      await Promise.all([loadAll(false), refreshWorkspace()]);
+      loadAll(false, true);
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Could not withdraw approval.");
     } finally {
@@ -267,10 +280,16 @@ export default function ActivitiesPage() {
     setEvaluatingId(proposalId);
     setError("");
     try {
-      await apiRequest(`/learning/proposals/${proposalId}/evaluate`, { method: "POST" });
+      const res = await apiRequest<{ proposal: ProposalItem }>(`/learning/proposals/${proposalId}/evaluate`, { method: "POST" });
+      if (res.proposal) {
+        setProposals((prev) => prev.map((p) => (p.id === proposalId ? res.proposal : p)));
+      }
+      if (res.proposal?.status === "READY_FOR_APPROVAL" && activeBrand?.id) {
+        adjustPendingApprovals(activeBrand.id, 1);
+      }
       setBanner("Evaluated candidate against regression fixtures and baseline.");
-      await loadAll();
-      await refreshWorkspace();
+      loadAll(false, true);
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Evaluation failed.");
     } finally {
@@ -283,10 +302,18 @@ export default function ActivitiesPage() {
     setActivatingId(proposalId);
     setError("");
     try {
-      await apiRequest(`/learning/proposals/${proposalId}/approve`, { method: "POST" });
+      const res = await apiRequest<{ skill: SkillItem }>(`/learning/proposals/${proposalId}/approve`, { method: "POST" });
+      if (res.skill) {
+        setSkills((prev) => prev.map((s) => (s.id === res.skill.id ? res.skill : s)));
+      }
+      setProposals((prev) =>
+        prev.map((p) =>
+          p.id === proposalId ? { ...p, status: "ACTIVATED", skill: res.skill || p.skill } : p
+        )
+      );
       setBanner("Candidate skill version approved and activated.");
-      await loadAll();
-      await refreshWorkspace();
+      loadAll(false, true);
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Activation failed.");
     } finally {
@@ -296,12 +323,23 @@ export default function ActivitiesPage() {
 
   async function rollbackSkill(skillId: string, targetVersion: number) {
     try {
-      await apiRequest(`/learning/skills/${skillId}/rollback`, {
+      const res = await apiRequest<{ skill: SkillItem }>(`/learning/skills/${skillId}/rollback`, {
         method: "POST",
         body: { targetVersion },
       });
+      if (res.skill) {
+        setSkills((prev) => prev.map((s) => (s.id === res.skill.id ? res.skill : s)));
+      }
+      setProposals((prev) =>
+        prev.map((p) =>
+          p.skill?.id === skillId && p.status === "ACTIVATED" && p.candidateVersion > targetVersion
+            ? { ...p, status: "ROLLED_BACK", skill: res.skill || p.skill }
+            : p
+        )
+      );
       setBanner(`Rolled back skill to v${targetVersion}.`);
-      await loadAll();
+      loadAll(false, true);
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Rollback failed.");
     }
@@ -313,9 +351,10 @@ export default function ActivitiesPage() {
     setError("");
     try {
       await apiRequest(`/learning/proposals/${proposalId}`, { method: "DELETE" });
+      setProposals((prev) => prev.filter((p) => p.id !== proposalId));
       setBanner("Skill improvement proposal removed.");
-      await loadAll();
-      await refreshWorkspace();
+      loadAll(false, true);
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to remove proposal.");
     } finally {
@@ -366,8 +405,8 @@ export default function ActivitiesPage() {
               onClick={() => {
                 setTab(t.id as any);
                 if (t.id === "approvals") {
-                  loadAll(false);
-                  refreshWorkspace();
+                  loadAll(false, true);
+                  refreshWorkspace().catch(() => {});
                 }
               }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
@@ -781,8 +820,36 @@ export default function ActivitiesPage() {
         </div>
       ) : (
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 font-semibold text-sm text-slate-800">
-            Immutable Governance Audit Log
+          <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-sm text-slate-800">
+              Immutable Governance Audit Log
+            </span>
+            {["OWNER", "ADMIN"].includes(currentUser?.role || "") && (
+              <div className="flex items-center gap-1.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setAuditScope("brand")}
+                  className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                    auditScope === "brand"
+                      ? "bg-indigo-600 text-white"
+                      : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  Active Brand & Workspace
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuditScope("tenant")}
+                  className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                    auditScope === "tenant"
+                      ? "bg-indigo-600 text-white"
+                      : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  All Businesses & Brands
+                </button>
+              </div>
+            )}
           </div>
           <div className="divide-y divide-slate-100 text-xs">
             {auditLogs.map((log) => (
@@ -792,6 +859,11 @@ export default function ActivitiesPage() {
                   <span className="text-slate-500 ml-2">
                     {log.objectType} {log.objectVersion ? `v${log.objectVersion}` : ""}
                   </span>
+                  {log.details && typeof log.details === "object" && (
+                    <span className="text-slate-400 ml-2">
+                      {log.details.name || log.details.email || (log.details.role ? `role: ${log.details.role}` : "")}
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center gap-3 text-slate-500">
                   <StatusBadge status={log.outcome} />
