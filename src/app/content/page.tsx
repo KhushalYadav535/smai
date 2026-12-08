@@ -210,7 +210,15 @@ export default function ContentStudioPage() {
   const [autoAdaptVariants, setAutoAdaptVariants] = useState(true);
   const [variantsEditedManually, setVariantsEditedManually] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deletingIds, setDeletingIds] = useState<Record<string, boolean>>({});
+  const isDeleting = (id: string) => Boolean(deletingIds[id]);
+  const markDeleting = (id: string, active: boolean) =>
+    setDeletingIds((prev) => {
+      if (active) return { ...prev, [id]: true };
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   const [exportPreview, setExportPreview] = useState<any>(null);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
@@ -391,55 +399,58 @@ export default function ContentStudioPage() {
   }
 
   async function deleteContentItem(contentId: string) {
-    if (deletingId) return;
-    setDeletingId(contentId);
+    if (isDeleting(contentId)) return;
+    markDeleting(contentId, true);
     setError("");
+    if (selectedId === contentId) {
+      setSelectedId(null);
+      setSelectedVer(null);
+    }
+    setItems((prev) => prev.filter((i) => i.id !== contentId));
     try {
       await apiRequest(`/content/${contentId}`, { method: "DELETE" });
-      if (selectedId === contentId) {
-        setSelectedId(null);
-        setSelectedVer(null);
-      }
-      setItems((prev) => prev.filter((i) => i.id !== contentId));
       setBanner("Content item deleted.");
       loadContent(true);
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to delete content item.");
+      loadContent(true);
     } finally {
-      setDeletingId(null);
+      markDeleting(contentId, false);
     }
   }
 
   async function deleteContentPlan(planId: string) {
-    if (deletingId) return;
-    setDeletingId(planId);
+    if (isDeleting(planId)) return;
+    markDeleting(planId, true);
     setError("");
+    setContentPlans((prev) => prev.filter((p) => p.id !== planId));
     try {
       await apiRequest(`/content-plans/${planId}`, { method: "DELETE" });
-      setContentPlans((prev) => prev.filter((p) => p.id !== planId));
       setBanner("Content plan deleted.");
       loadContent(true);
     } catch (err: any) {
       setError(err?.message || "Failed to delete content plan.");
+      loadContent(true);
     } finally {
-      setDeletingId(null);
+      markDeleting(planId, false);
     }
   }
 
   async function deleteAsset(assetId: string) {
-    if (deletingId) return;
-    setDeletingId(assetId);
+    if (isDeleting(assetId)) return;
+    markDeleting(assetId, true);
     setError("");
+    setAssets((prev) => prev.filter((a) => a.id !== assetId));
     try {
       await apiRequest(`/assets/${assetId}`, { method: "DELETE" });
-      setAssets((prev) => prev.filter((a) => a.id !== assetId));
       setBanner("Creative asset deleted.");
       loadContent(true);
     } catch (err: any) {
       setError(err?.message || "Failed to delete asset.");
+      loadContent(true);
     } finally {
-      setDeletingId(null);
+      markDeleting(assetId, false);
     }
   }
 
@@ -681,7 +692,7 @@ export default function ContentStudioPage() {
                     )}
                     <button
                       onClick={() => deleteAsset(asset.id)}
-                      disabled={deletingId === asset.id}
+                      disabled={isDeleting(asset.id)}
                       className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-semibold disabled:opacity-50 cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" /> Delete
@@ -740,7 +751,7 @@ export default function ContentStudioPage() {
                       <StatusBadge status={plan.status} />
                       <button
                         onClick={() => deleteContentPlan(plan.id)}
-                        disabled={deletingId === plan.id}
+                        disabled={isDeleting(plan.id)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[11px] font-semibold text-rose-700 disabled:opacity-50 cursor-pointer"
                       >
                         <Trash2 className="h-3 w-3" /> Delete
@@ -962,7 +973,7 @@ export default function ContentStudioPage() {
                   </button>
                   <button
                     onClick={() => deleteContentItem(activeItem.id)}
-                    disabled={deletingId === activeItem.id}
+                    disabled={isDeleting(activeItem.id)}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-semibold text-rose-700 disabled:opacity-50 cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" /> Delete

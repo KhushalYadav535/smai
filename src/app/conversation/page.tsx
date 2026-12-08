@@ -78,6 +78,8 @@ export default function ConversationPage() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const creatingConvPromiseRef = useRef<Promise<string> | null>(null);
+  const sendingRef = useRef(false);
+  const pendingSendKeyRef = useRef<{ convId: string; text: string; key: string } | null>(null);
 
   const loadConversations = useCallback(async (brandIdOverride?: string, silent = false) => {
     const targetBrandId = brandIdOverride || activeBrand?.id;
@@ -277,20 +279,32 @@ export default function ConversationPage() {
     }
   }
 
-  async function sendMessage(textToSend?: string, skipClarification = false) {
-    if (!activeBrand || sending) return;
+  async function sendMessage(textToSend?: string, skipClarification = false, allowDuplicate = false) {
+    if (!activeBrand || sending || sendingRef.current) return;
     const message = (textToSend ?? inputText).trim();
     if (!message) return;
 
+    sendingRef.current = true;
     setSending(true);
     setError("");
     try {
       const convId = await ensureActiveConversationId(message.slice(0, 50));
 
-      const idempotencyKey =
-        typeof crypto !== "undefined" && crypto.randomUUID
-          ? crypto.randomUUID()
-          : `${convId}_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      let idempotencyKey: string;
+      if (
+        !allowDuplicate &&
+        pendingSendKeyRef.current &&
+        pendingSendKeyRef.current.convId === convId &&
+        pendingSendKeyRef.current.text === message
+      ) {
+        idempotencyKey = pendingSendKeyRef.current.key;
+      } else {
+        idempotencyKey =
+          typeof crypto !== "undefined" && crypto.randomUUID
+            ? crypto.randomUUID()
+            : `${convId}_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+        pendingSendKeyRef.current = { convId, text: message, key: idempotencyKey };
+      }
 
       await apiRequest(`/conversations/${convId}/messages`, {
         method: "POST",
@@ -299,16 +313,35 @@ export default function ConversationPage() {
           message,
           attachment_ids: attachmentIds,
           skip_clarification: skipClarification,
+          allow_duplicate: allowDuplicate,
         },
       });
 
+      pendingSendKeyRef.current = null;
       if (!textToSend) setInputText("");
       setAttachmentIds([]);
       setAttachmentNames([]);
-      await Promise.all([loadMessages(convId), loadConversations(activeBrand.id), refreshWorkspace()]);
+      await Promise.all([loadMessages(convId), loadConversations(activeBrand.id, true), refreshWorkspace()]);
     } catch (err: any) {
       setError(err?.message || "Failed to send message.");
     } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+  }
+
+  async function retryWorkflowSafe(workflowId: string, convId: string) {
+    if (!workflowId || sendingRef.current) return;
+    sendingRef.current = true;
+    setSending(true);
+    setError("");
+    try {
+      await apiRequest(`/activities/${workflowId}/retry`, { method: "POST" });
+      await loadMessages(convId);
+    } catch (err: any) {
+      setError(err?.message || "Could not retry workflow step.");
+    } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   }
@@ -560,8 +593,10 @@ export default function ConversationPage() {
                   {STARTER_PROMPTS.map((p) => (
                     <button
                       key={p}
+                      type="button"
+                      disabled={sending}
                       onClick={() => sendMessage(p)}
-                      className="text-left text-xs px-3 py-1.5 rounded-lg bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 transition-colors cursor-pointer"
+                      className="text-left text-xs px-3 py-1.5 rounded-lg bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 transition-colors cursor-pointer"
                     >
                       {p}
                     </button>
@@ -597,17 +632,33 @@ export default function ConversationPage() {
                           </span>
                         )}
                       </div>
-                      {!isUser && prevUserMsg && payload?.type !== "CLARIFICATION_CARD" && (
-                        <button
-                          type="button"
-                          onClick={() => sendMessage(prevUserMsg.content, true)}
-                          disabled={sending}
-                          title="Retry generating response"
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 bg-white text-slate-600 hover:text-indigo-700 hover:border-indigo-200 text-[10px] font-semibold disabled:opacity-50 cursor-pointer"
-                        >
-                          <RotateCcw className="h-2.5 w-2.5" /> Retry
-                        </button>
-                      )}
+                      {!isUser && prevUserMsg && payload?.type !== "CLARIFICATION_CARD" && (() => {
+                        const linkedWf = payload?.workflowId
+                          ? workflows.find((w) => w.id === payload.workflowId)
+                          : null;
+                        const isFailedWf = linkedWf && ["FAILED", "BLOCKED"].includes(linkedWf.status);
+                        const isCompletedWorkflowCard =
+                          payload?.type === "WORKFLOW_LAUNCHED" ||
+                          (payload?.type === "RECOMMENDATION_CARD" && !isFailedWf);
+                        if (isCompletedWorkflowCard) return null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isFailedWf && activeConvId) {
+                                retryWorkflowSafe(linkedWf.id, activeConvId);
+                              } else {
+                                sendMessage(prevUserMsg.content, true, true);
+                              }
+                            }}
+                            disabled={sending}
+                            title={isFailedWf ? "Retry failed workflow step" : "Retry generating response"}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 bg-white text-slate-600 hover:text-indigo-700 hover:border-indigo-200 text-[10px] font-semibold disabled:opacity-50 cursor-pointer"
+                          >
+                            <RotateCcw className="h-2.5 w-2.5" /> Retry
+                          </button>
+                        );
+                      })()}
                     </div>
                     <div className="whitespace-pre-wrap">{msg.content}</div>
                     {((msg.attachmentIds && msg.attachmentIds.length > 0) ||
@@ -653,8 +704,10 @@ export default function ConversationPage() {
                             {payload.clarification.suggestedOptions.map((opt: string) => (
                               <button
                                 key={opt}
+                                type="button"
+                                disabled={sending}
                                 onClick={() => sendMessage(opt)}
-                                className="text-xs px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-medium cursor-pointer"
+                                className="text-xs px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-medium disabled:opacity-50 cursor-pointer"
                               >
                                 {opt}
                               </button>
@@ -663,8 +716,10 @@ export default function ConversationPage() {
                         )}
                         {!payload.clarification.required && (
                           <button
+                            type="button"
+                            disabled={sending}
                             onClick={() => sendMessage("Proceed with defaults", true)}
-                            className="text-xs font-semibold text-slate-500 hover:text-slate-800 underline cursor-pointer"
+                            className="text-xs font-semibold text-slate-500 hover:text-slate-800 underline disabled:opacity-50 cursor-pointer"
                           >
                             Skip optional question
                           </button>

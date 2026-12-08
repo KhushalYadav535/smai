@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -72,10 +72,30 @@ export function AppShell({
   } = useWorkspace();
 
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [brandMenuOpen, setBrandMenuOpen] = useState(false);
+  const brandMenuRef = useRef<HTMLDivElement | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifLoading, setNotifLoading] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [markingRead, setMarkingRead] = useState(false);
+
+  useEffect(() => {
+    if (!brandMenuOpen) return;
+    function handleOutsideClick(e: MouseEvent) {
+      if (brandMenuRef.current && !brandMenuRef.current.contains(e.target as Node)) {
+        setBrandMenuOpen(false);
+      }
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setBrandMenuOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [brandMenuOpen]);
 
   useEffect(() => {
     if (!notifOpen || !user?.id) return;
@@ -255,31 +275,66 @@ export function AppShell({
               <Menu className="h-4 w-4" />
             </button>
 
-            {/* Business & Brand Switcher */}
-            <div className="relative flex items-center gap-2">
-              <label htmlFor="brand-switcher" className="sr-only">
-                Switch active brand
-              </label>
-              <select
+            {/* Business & Brand Switcher (DOM listbox so mouse clicks & keyboard navigation both work reliably) */}
+            <div className="relative" ref={brandMenuRef}>
+              <button
                 id="brand-switcher"
-                value={activeBrand ? `${activeBrand.businessId}::${activeBrand.id}` : ""}
-                onChange={(e) => {
-                  const [bizId, brId] = e.target.value.split("::");
-                  if (bizId && brId) selectBrand(bizId, brId);
-                }}
-                className="appearance-none bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg pl-3 pr-8 py-1.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 cursor-pointer"
+                type="button"
+                role="combobox"
+                aria-label="Switch active brand"
+                aria-expanded={brandMenuOpen}
+                aria-haspopup="listbox"
+                aria-controls="brand-switcher-listbox"
+                onClick={() => setBrandMenuOpen((open) => !open)}
+                className="flex items-center justify-between gap-2 min-w-[220px] max-w-[340px] bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg px-3 py-1.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 cursor-pointer"
               >
-                {businesses.map((biz) => (
-                  <optgroup key={biz.id} label={biz.name}>
-                    {biz.brands.map((br) => (
-                      <option key={br.id} value={`${biz.id}::${br.id}`}>
-                        {biz.name} — {br.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-              <ChevronDown className="h-4 w-4 text-slate-400 pointer-events-none -ml-7" />
+                <span className="truncate">
+                  {activeBrand
+                    ? `${activeBusiness?.name || "Business"} — ${activeBrand.name}`
+                    : "Select brand"}
+                </span>
+                <ChevronDown className={`h-4 w-4 text-slate-400 shrink-0 transition-transform ${brandMenuOpen ? "rotate-180" : ""}`} />
+              </button>
+
+              {brandMenuOpen && (
+                <div
+                  id="brand-switcher-listbox"
+                  role="listbox"
+                  aria-label="Workspace brands"
+                  className="absolute left-0 mt-1.5 w-72 max-h-80 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg z-50 py-1.5"
+                >
+                  {businesses.map((biz) => (
+                    <div key={biz.id} className="py-1">
+                      <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        {biz.name}
+                      </div>
+                      {biz.brands.map((br) => {
+                        const isSelected = activeBrand?.id === br.id;
+                        return (
+                          <button
+                            key={br.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            onClick={() => {
+                              selectBrand(biz.id, br.id);
+                              setBrandMenuOpen(false);
+                            }}
+                            className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                              isSelected
+                                ? "bg-indigo-50 text-indigo-700 font-semibold"
+                                : "text-slate-700 hover:bg-slate-50"
+                            }`}
+                          >
+                            <span className="truncate">{biz.name} — {br.name}</span>
+                            {isSelected && <CheckCircle2 className="h-3.5 w-3.5 text-indigo-600 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 

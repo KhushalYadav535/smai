@@ -62,7 +62,7 @@ interface ResearchPermission {
 }
 
 export default function BrandsPage() {
-  const { user: currentUser, tenant, businesses, activeBusiness, activeBrand, selectBrand, refreshWorkspace } = useWorkspace();
+  const { user: currentUser, tenant, businesses, activeBusiness, activeBrand, selectBrand, refreshWorkspace, updateTenantInfo } = useWorkspace();
   const [tab, setTab] = useState<"brain" | "knowledge" | "permissions" | "org" | "team">("brain");
   const [facts, setFacts] = useState<BrainFact[]>([]);
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
@@ -73,8 +73,12 @@ export default function BrandsPage() {
   const [teamMembers, setTeamMembers] = useState<any[]>([]);
   const [brandMembers, setBrandMembers] = useState<any[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
-  const [retentionInfo, setRetentionInfo] = useState<{ retentionDays: number; expiredArchivedConversations: number } | null>(null);
-  const [cadenceInput, setCadenceInput] = useState("BALANCED");
+  const [retentionInfo, setRetentionInfo] = useState<{
+    retentionDays: number;
+    expiredArchivedConversations: number;
+    communicationCadence?: "CONSERVATIVE" | "BALANCED" | "PROACTIVE";
+  } | null>(null);
+  const [cadenceInput, setCadenceInput] = useState<"CONSERVATIVE" | "BALANCED" | "PROACTIVE">("BALANCED");
   const [retentionDaysInput, setRetentionDaysInput] = useState("365");
   const [loading, setLoading] = useState(true);
 
@@ -115,7 +119,15 @@ export default function BrandsPage() {
   const [inviteForm, setInviteForm] = useState({ name: "", email: "", password: "", role: "OPERATOR" });
   const [restrictConfirmMember, setRestrictConfirmMember] = useState<{ userId: string; label: string } | null>(null);
 
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deletingIds, setDeletingIds] = useState<Record<string, boolean>>({});
+  const isDeleting = (id: string) => Boolean(deletingIds[id]);
+  const markDeleting = (id: string, active: boolean) =>
+    setDeletingIds((prev) => {
+      if (active) return { ...prev, [id]: true };
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   const [executingResearch, setExecutingResearch] = useState(false);
   const [savingDomains, setSavingDomains] = useState(false);
   const [savingPolicy, setSavingPolicy] = useState(false);
@@ -130,17 +142,31 @@ export default function BrandsPage() {
       const [membersRes, rolesRes, retRes, bmRes] = await Promise.all([
         apiRequest<{ members: any[] }>("/team/members"),
         apiRequest<{ roles: any[] }>("/team/roles"),
-        apiRequest<{ retentionDays: number; expiredArchivedConversations: number }>("/tenant/retention"),
+        apiRequest<{
+          retentionDays: number;
+          expiredArchivedConversations: number;
+          communicationCadence?: "CONSERVATIVE" | "BALANCED" | "PROACTIVE";
+        }>("/tenant/retention"),
         apiRequest<{ members: any[] }>(`/brands/${brandId}/members`),
       ]);
       setTeamMembers(membersRes.members || []);
       setRoles(rolesRes.roles || []);
       setRetentionInfo(retRes);
+      if (retRes.communicationCadence) {
+        setCadenceInput(retRes.communicationCadence);
+      }
+      if (typeof retRes.retentionDays === "number") {
+        setRetentionDaysInput(String(retRes.retentionDays));
+      }
+      updateTenantInfo({
+        ...(retRes.communicationCadence ? { communicationCadence: retRes.communicationCadence } : {}),
+        ...(typeof retRes.retentionDays === "number" ? { retentionDays: retRes.retentionDays } : {}),
+      });
       setBrandMembers(bmRes.members || []);
     } catch {
       // Admin endpoints loaded best-effort when switching to Team/Org tabs
     }
-  }, [activeBrand?.id, currentUser?.role]);
+  }, [activeBrand?.id, currentUser?.role, updateTenantInfo]);
 
   const loadBrandWorkspace = useCallback(async (silent = false) => {
     const brandId = activeBrand?.id;
@@ -510,8 +536,8 @@ export default function BrandsPage() {
   }
 
   async function executeToggleBrandAccess(userId: string, hasAccess: boolean) {
-    if (!activeBrand || deletingId) return;
-    setDeletingId(userId);
+    if (!activeBrand || isDeleting(userId)) return;
+    markDeleting(userId, true);
     setError("");
     try {
       if (hasAccess) {
@@ -525,12 +551,12 @@ export default function BrandsPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to update brand membership.");
     } finally {
-      setDeletingId(null);
+      markDeleting(userId, false);
     }
   }
 
   function toggleBrandAccess(userId: string, hasAccess: boolean, memberLabel = "this team member") {
-    if (!activeBrand || deletingId) return;
+    if (!activeBrand || isDeleting(userId)) return;
     if (!hasAccess && brandMembers.length === 0) {
       setRestrictConfirmMember({ userId, label: memberLabel });
       return;
@@ -539,8 +565,8 @@ export default function BrandsPage() {
   }
 
   async function removeTeamMember(membershipId: string, email: string) {
-    if (deletingId) return;
-    setDeletingId(membershipId);
+    if (isDeleting(membershipId)) return;
+    markDeleting(membershipId, true);
     setError("");
     try {
       await apiRequest(`/team/members/${membershipId}`, { method: "DELETE" });
@@ -549,7 +575,7 @@ export default function BrandsPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to remove team member.");
     } finally {
-      setDeletingId(null);
+      markDeleting(membershipId, false);
     }
   }
 
@@ -558,17 +584,36 @@ export default function BrandsPage() {
     if (savingPolicy) return;
     setSavingPolicy(true);
     setError("");
+    const nextCadence = cadenceInput;
+    const nextRetention = Number(retentionDaysInput || 365);
     try {
-      await apiRequest("/tenant/preferences", {
+      const res = await apiRequest<{
+        tenant?: {
+          communicationCadence?: "CONSERVATIVE" | "BALANCED" | "PROACTIVE";
+          retentionDays?: number;
+        };
+      }>("/tenant/preferences", {
         method: "PATCH",
         body: {
-          communicationCadence: cadenceInput,
-          retentionDays: Number(retentionDaysInput || 365),
+          communicationCadence: nextCadence,
+          retentionDays: nextRetention,
         },
       });
+      const savedCadence = res?.tenant?.communicationCadence || nextCadence;
+      const savedRetention = res?.tenant?.retentionDays ?? nextRetention;
+      setCadenceInput(savedCadence);
+      setRetentionDaysInput(String(savedRetention));
+      setRetentionInfo((prev) =>
+        prev
+          ? { ...prev, communicationCadence: savedCadence, retentionDays: savedRetention }
+          : { retentionDays: savedRetention, expiredArchivedConversations: 0, communicationCadence: savedCadence }
+      );
+      updateTenantInfo({
+        communicationCadence: savedCadence,
+        retentionDays: savedRetention,
+      });
       setBanner("Tenant communication cadence and retention policy saved.");
-      refreshWorkspace().catch(() => {});
-      loadAdminData();
+      await Promise.all([refreshWorkspace().catch(() => {}), loadAdminData()]);
     } catch (err: any) {
       setError(err?.message || "Failed to update governance preferences.");
     } finally {
@@ -618,56 +663,56 @@ export default function BrandsPage() {
   }
 
   async function deleteFact(factId: string) {
-    if (deletingId) return;
-    setDeletingId(factId);
+    if (isDeleting(factId)) return;
+    markDeleting(factId, true);
     setError("");
+    setFacts((prev) => prev.filter((f) => f.id !== factId));
     try {
       await apiRequest(`/brain/facts/${factId}`, { method: "DELETE" });
-      setFacts((prev) => prev.filter((f) => f.id !== factId));
       setBanner("Brain fact deleted.");
     } catch (err: any) {
       setError(err?.message || "Failed to delete fact.");
       loadBrandWorkspace(true);
     } finally {
-      setDeletingId(null);
+      markDeleting(factId, false);
     }
   }
 
   async function deleteDocument(docId: string) {
-    if (deletingId) return;
-    setDeletingId(docId);
+    if (isDeleting(docId)) return;
+    markDeleting(docId, true);
     setError("");
+    setDocuments((prev) => prev.filter((d) => d.id !== docId));
     try {
       await apiRequest(`/knowledge/documents/${docId}`, { method: "DELETE" });
-      setDocuments((prev) => prev.filter((d) => d.id !== docId));
       setBanner("Knowledge document deleted.");
     } catch (err: any) {
       setError(err?.message || "Failed to delete document.");
       loadBrandWorkspace(true);
     } finally {
-      setDeletingId(null);
+      markDeleting(docId, false);
     }
   }
 
   async function deleteResearchJob(jobId: string) {
-    if (deletingId) return;
-    setDeletingId(jobId);
+    if (isDeleting(jobId)) return;
+    markDeleting(jobId, true);
     setError("");
+    setResearchJobs((prev) => prev.filter((j) => j.id !== jobId));
     try {
       await apiRequest(`/research-jobs/${jobId}`, { method: "DELETE" });
-      setResearchJobs((prev) => prev.filter((j) => j.id !== jobId));
       setBanner("Research job deleted.");
     } catch (err: any) {
       setError(err?.message || "Failed to delete research job.");
       loadBrandWorkspace(true);
     } finally {
-      setDeletingId(null);
+      markDeleting(jobId, false);
     }
   }
 
   async function deleteBrand(brand: { id: string; name: string }) {
-    if (deletingId) return;
-    setDeletingId(brand.id);
+    if (isDeleting(brand.id)) return;
+    markDeleting(brand.id, true);
     setError("");
     try {
       const wasActiveBrand = brand.id === activeBrand?.id;
@@ -680,13 +725,13 @@ export default function BrandsPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to delete brand.");
     } finally {
-      setDeletingId(null);
+      markDeleting(brand.id, false);
     }
   }
 
   async function deleteBusiness(biz: { id: string; name: string; brands?: any[] }) {
-    if (deletingId) return;
-    setDeletingId(biz.id);
+    if (isDeleting(biz.id)) return;
+    markDeleting(biz.id, true);
     setError("");
     try {
       const includesActiveBrand = (biz.brands || []).some((b) => b.id === activeBrand?.id);
@@ -699,7 +744,7 @@ export default function BrandsPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to delete business.");
     } finally {
-      setDeletingId(null);
+      markDeleting(biz.id, false);
     }
   }
 
@@ -817,7 +862,7 @@ export default function BrandsPage() {
                     </button>
                     <button
                       onClick={() => deleteFact(f.id)}
-                      disabled={deletingId === f.id}
+                      disabled={isDeleting(f.id)}
                       className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
                       title="Delete Fact"
                     >
@@ -935,7 +980,7 @@ export default function BrandsPage() {
                     <StatusBadge status={doc.extractionStatus} />
                     <button
                       onClick={() => deleteDocument(doc.id)}
-                      disabled={deletingId === doc.id}
+                      disabled={isDeleting(doc.id)}
                       className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
                     >
                       <Trash2 className="h-3 w-3" /> Delete
@@ -1093,7 +1138,7 @@ export default function BrandsPage() {
                         <StatusBadge status={job.status} />
                         <button
                           onClick={() => deleteResearchJob(job.id)}
-                          disabled={deletingId === job.id}
+                          disabled={isDeleting(job.id)}
                           className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
                         >
                           <Trash2 className="h-3 w-3" /> Delete
@@ -1145,7 +1190,7 @@ export default function BrandsPage() {
                   </button>
                   <button
                     onClick={() => deleteBusiness(biz)}
-                    disabled={businesses.length <= 1 || deletingId === biz.id}
+                    disabled={businesses.length <= 1 || isDeleting(biz.id)}
                     title={businesses.length <= 1 ? "Cannot delete the only active business" : `Delete ${biz.name}`}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                   >
@@ -1175,7 +1220,7 @@ export default function BrandsPage() {
                         </button>
                         <button
                           onClick={() => deleteBrand(br)}
-                          disabled={deletingId === br.id}
+                          disabled={isDeleting(br.id)}
                           className="text-xs text-rose-500 hover:text-rose-700 disabled:opacity-50 cursor-pointer"
                           title="Delete Brand"
                         >
@@ -1352,7 +1397,7 @@ export default function BrandsPage() {
                       <label className="block font-semibold text-slate-700 mb-1">Agency Cadence</label>
                       <select
                         value={cadenceInput}
-                        onChange={(e) => setCadenceInput(e.target.value)}
+                        onChange={(e) => setCadenceInput(e.target.value as "CONSERVATIVE" | "BALANCED" | "PROACTIVE")}
                         className="w-full px-3 py-2 rounded-lg border border-slate-300"
                       >
                         <option value="CONSERVATIVE">CONSERVATIVE</option>
@@ -1428,7 +1473,7 @@ export default function BrandsPage() {
                           ) : (
                             <button
                               onClick={() => toggleBrandAccess(m.userId, hasBrandAccess, m.user?.name || m.user?.email)}
-                              disabled={deletingId === m.userId}
+                              disabled={isDeleting(m.userId)}
                               className={`px-2.5 py-1 rounded font-semibold disabled:opacity-50 cursor-pointer ${
                                 hasBrandAccess
                                   ? "bg-indigo-600 text-white"
@@ -1441,7 +1486,7 @@ export default function BrandsPage() {
                           {m.userId !== currentUser?.id && (
                             <button
                               onClick={() => removeTeamMember(m.id, m.user?.email)}
-                              disabled={deletingId === m.id}
+                              disabled={isDeleting(m.id)}
                               className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold disabled:opacity-50 cursor-pointer"
                               title="Remove Member"
                             >

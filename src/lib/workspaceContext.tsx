@@ -66,7 +66,9 @@ interface WorkspaceContextValue {
     };
   }) => void;
   adjustPendingApprovals: (brandId: string, delta: number) => void;
+  setBrandPendingApprovals: (brandId: string, count: number) => void;
   setUnreadNotificationsCount: (count: number) => void;
+  updateTenantInfo: (nextTenant: Partial<TenantInfo>) => void;
   logout: () => void;
 }
 
@@ -150,11 +152,33 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const setBrandPendingApprovals = useCallback((brandId: string, count: number) => {
+    if (!brandId) return;
+    setRawCounts((prev) => {
+      const byBrand = { ...(prev.pendingApprovalsByBrand || {}) };
+      const currentBrandCount = byBrand[brandId] ?? 0;
+      const nextBrandCount = Math.max(0, count);
+      if (currentBrandCount === nextBrandCount && byBrand[brandId] !== undefined) return prev;
+      byBrand[brandId] = nextBrandCount;
+      const diff = nextBrandCount - currentBrandCount;
+      return {
+        ...prev,
+        pendingApprovals: Math.max(0, (prev.pendingApprovals || 0) + diff),
+        pendingApprovalsByBrand: byBrand,
+      };
+    });
+  }, []);
+
   const setUnreadNotificationsCount = useCallback((count: number) => {
     setRawCounts((prev) => ({
       ...prev,
       unreadNotifications: Math.max(0, count),
     }));
+  }, []);
+
+  const updateTenantInfo = useCallback((nextTenant: Partial<TenantInfo>) => {
+    if (!nextTenant) return;
+    setTenant((prev) => (prev ? { ...prev, ...nextTenant } : (nextTenant as TenantInfo)));
   }, []);
 
   const refreshWorkspace = useCallback(async () => {
@@ -259,7 +283,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         refreshWorkspace,
         applyWorkspacePayload,
         adjustPendingApprovals,
+        setBrandPendingApprovals,
         setUnreadNotificationsCount,
+        updateTenantInfo,
         logout,
       }}
     >

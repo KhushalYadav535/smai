@@ -45,7 +45,7 @@ export default function CampaignsPage() {
   selectedIdRef.current = selectedId;
   const [selectedVersionNum, setSelectedVersionNum] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
-  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [updatingStatusTo, setUpdatingStatusTo] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -193,8 +193,8 @@ export default function CampaignsPage() {
   }
 
   async function handleStatusTransition(status: string) {
-    if (!activeCampaign || updatingStatus) return;
-    setUpdatingStatus(true);
+    if (!activeCampaign || updatingStatusTo) return;
+    setUpdatingStatusTo(status);
     setError("");
     const targetId = activeCampaign.id;
     const prevStatus = activeCampaign.status;
@@ -222,7 +222,7 @@ export default function CampaignsPage() {
       setCampaigns((prev) => prev.map((c) => (c.id === targetId ? { ...c, status: prevStatus } : c)));
       setError(err?.message || "Could not update campaign state.");
     } finally {
-      setUpdatingStatus(false);
+      setUpdatingStatusTo(null);
     }
   }
 
@@ -428,50 +428,55 @@ export default function CampaignsPage() {
                   {activeCampaign.status === "APPROVED" && (
                     <button
                       onClick={() => handleStatusTransition("IN_PREPARATION")}
-                      className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-semibold cursor-pointer"
+                      disabled={Boolean(updatingStatusTo)}
+                      className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                     >
-                      Move to In Preparation
+                      {updatingStatusTo === "IN_PREPARATION" ? "Updating..." : "Move to In Preparation"}
                     </button>
                   )}
                   {activeCampaign.status === "IN_PREPARATION" && (
                     <button
                       onClick={() => handleStatusTransition("READY")}
-                      className="px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold cursor-pointer"
+                      disabled={Boolean(updatingStatusTo)}
+                      className="px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                     >
-                      Mark Ready (Prepared)
+                      {updatingStatusTo === "READY" ? "Updating..." : "Mark Ready (Prepared)"}
                     </button>
                   )}
                   {["IN_PREPARATION", "READY"].includes(activeCampaign.status) && (
                     <>
                       <button
                         onClick={() => handleStatusTransition("COMPLETED")}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                        disabled={Boolean(updatingStatusTo)}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                       >
-                        Mark Completed
+                        {updatingStatusTo === "COMPLETED" ? "Completing..." : "Mark Completed"}
                       </button>
                       <button
                         onClick={() => handleStatusTransition("ON_HOLD")}
-                        className="px-2.5 py-1.5 rounded-lg border border-amber-300 text-amber-800 text-xs font-semibold cursor-pointer"
+                        disabled={Boolean(updatingStatusTo)}
+                        className="px-2.5 py-1.5 rounded-lg border border-amber-300 text-amber-800 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                       >
-                        On Hold
+                        {updatingStatusTo === "ON_HOLD" ? "Pausing..." : "On Hold"}
                       </button>
                     </>
                   )}
                   {activeCampaign.status === "ON_HOLD" && (
                     <button
                       onClick={() => handleStatusTransition("IN_PREPARATION")}
-                      className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-semibold cursor-pointer"
+                      disabled={Boolean(updatingStatusTo)}
+                      className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                     >
-                      Resume Preparation
+                      {updatingStatusTo === "IN_PREPARATION" ? "Resuming..." : "Resume Preparation"}
                     </button>
                   )}
                   {!["COMPLETED", "CANCELLED"].includes(activeCampaign.status) && (
                     <button
                       onClick={() => handleStatusTransition("CANCELLED")}
-                      disabled={updatingStatus}
+                      disabled={Boolean(updatingStatusTo)}
                       className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                     >
-                      {updatingStatus ? "Updating..." : "Cancel Campaign"}
+                      {updatingStatusTo === "CANCELLED" ? "Cancelling..." : "Cancel Campaign"}
                     </button>
                   )}
                   <button

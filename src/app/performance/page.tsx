@@ -107,7 +107,15 @@ export default function PerformancePage() {
     spend: "350",
   });
   const [analyzing, setAnalyzing] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deletingIds, setDeletingIds] = useState<Record<string, boolean>>({});
+  const isDeleting = (id: string) => Boolean(deletingIds[id]);
+  const markDeleting = (id: string, active: boolean) =>
+    setDeletingIds((prev) => {
+      if (active) return { ...prev, [id]: true };
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
 
   // Ad simulation form
   const [simForm, setSimForm] = useState({
@@ -128,9 +136,9 @@ export default function PerformancePage() {
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
 
-  const loadData = useCallback(async () => {
-    if (!activeBrand) return;
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!activeBrand?.id) return;
+    if (!silent) setLoading(true);
     try {
       const [perfRes, simRes, campRes] = await Promise.all([
         apiRequest<{ metrics: MetricRow[]; insights: InsightRecord[] }>(
@@ -152,7 +160,7 @@ export default function PerformancePage() {
     } finally {
       setLoading(false);
     }
-  }, [activeBrand]);
+  }, [activeBrand?.id]);
 
   useEffect(() => {
     loadData();
@@ -245,32 +253,36 @@ export default function PerformancePage() {
   }
 
   async function deleteMetric(metricId: string) {
-    if (deletingId) return;
-    setDeletingId(metricId);
+    if (isDeleting(metricId)) return;
+    markDeleting(metricId, true);
     setError("");
+    setMetrics((prev) => prev.filter((m) => m.id !== metricId));
     try {
       await apiRequest(`/performance/metrics/${metricId}`, { method: "DELETE" });
       setBanner("Metric record deleted.");
-      await loadData();
+      await loadData(true);
     } catch (err: any) {
       setError(err?.message || "Failed to delete metric record.");
+      loadData(true);
     } finally {
-      setDeletingId(null);
+      markDeleting(metricId, false);
     }
   }
 
   async function deleteSimulation(simulationId: string) {
-    if (deletingId) return;
-    setDeletingId(simulationId);
+    if (isDeleting(simulationId)) return;
+    markDeleting(simulationId, true);
     setError("");
+    setSimulations((prev) => prev.filter((s) => s.id !== simulationId));
     try {
       await apiRequest(`/ad-simulations/${simulationId}`, { method: "DELETE" });
       setBanner("Ad simulation deleted.");
-      await loadData();
+      await loadData(true);
     } catch (err: any) {
       setError(err?.message || "Failed to delete ad simulation.");
+      loadData(true);
     } finally {
-      setDeletingId(null);
+      markDeleting(simulationId, false);
     }
   }
 
@@ -555,7 +567,7 @@ export default function PerformancePage() {
                         <td className="px-4 py-3 text-right">
                           <button
                             onClick={() => deleteMetric(m.id)}
-                            disabled={deletingId === m.id}
+                            disabled={isDeleting(m.id)}
                             className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[11px] font-semibold text-rose-700 disabled:opacity-50 cursor-pointer"
                             title="Delete metric record"
                           >
@@ -724,7 +736,7 @@ export default function PerformancePage() {
                       <StatusBadge status={sim.confidence} />
                       <button
                         onClick={() => deleteSimulation(sim.id)}
-                        disabled={deletingId === sim.id}
+                        disabled={isDeleting(sim.id)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[11px] font-semibold text-rose-700 disabled:opacity-50 cursor-pointer"
                       >
                         <Trash2 className="h-3 w-3" /> Delete

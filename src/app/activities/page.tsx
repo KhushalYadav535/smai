@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -91,7 +91,8 @@ interface ProposalItem {
 }
 
 export default function ActivitiesPage() {
-  const { activeBrand, user: currentUser, refreshWorkspace, adjustPendingApprovals } = useWorkspace();
+  const { activeBrand, user: currentUser, refreshWorkspace, adjustPendingApprovals, setBrandPendingApprovals } = useWorkspace();
+  const loadedBrandRef = useRef<string | null>(null);
   const [tab, setTab] = useState<"activities" | "approvals" | "learning" | "audit">("activities");
   const [auditScope, setAuditScope] = useState<"brand" | "tenant">("brand");
   const [filter, setFilter] = useState("ALL");
@@ -130,9 +131,10 @@ export default function ActivitiesPage() {
   const loadAll = useCallback(async (manual = false, silent = false) => {
     const brandId = activeBrand?.id;
     if (!brandId) return;
+    const isInitialForBrand = loadedBrandRef.current !== brandId;
     if (manual) {
       setRefreshing(true);
-    } else if (!silent) {
+    } else if (!silent && isInitialForBrand) {
       setLoading(true);
     }
     try {
@@ -148,8 +150,14 @@ export default function ActivitiesPage() {
         apiRequest<{ agents: any[] }>("/agents"),
         apiRequest<{ auditLogs: any[] }>(auditUrl),
       ]);
+      const nextApprovals = appRes.approvals || [];
       setActivities(actRes.activities || []);
-      setApprovals(appRes.approvals || []);
+      setApprovals(nextApprovals);
+      setBrandPendingApprovals(
+        brandId,
+        nextApprovals.filter((a) => a.status === "PENDING").length
+      );
+      loadedBrandRef.current = brandId;
       setSkills(skillRes.skills || []);
       if (skillRes.skills?.length) {
         setSelectedSkillId((prev) =>
@@ -168,7 +176,7 @@ export default function ActivitiesPage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [activeBrand?.id, auditScope]);
+  }, [activeBrand?.id, auditScope, setBrandPendingApprovals]);
 
   useEffect(() => {
     loadAll(false, false);
