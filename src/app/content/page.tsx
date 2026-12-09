@@ -42,6 +42,26 @@ interface CreativeAsset {
   };
 }
 
+function wrapSvgLines(text: string, maxChars: number, maxLines: number): string[] {
+  const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const lines: string[] = [];
+  let current = "";
+  for (const word of words) {
+    if (!current) {
+      current = word.length > maxChars ? word.slice(0, maxChars) : word;
+    } else if (`${current} ${word}`.length <= maxChars) {
+      current = `${current} ${word}`;
+    } else {
+      lines.push(current);
+      if (lines.length >= maxLines) break;
+      current = word.length > maxChars ? word.slice(0, maxChars) : word;
+    }
+  }
+  if (lines.length < maxLines && current) lines.push(current);
+  return lines.slice(0, maxLines);
+}
+
 function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset; heightClass?: string }) {
   const meta = asset.aiMetadata;
   const isSvgAsset = asset.mimeType === "image/svg+xml";
@@ -55,10 +75,15 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
     const accent = /^#[0-9a-fA-F]{3,8}$/.test(String(meta.accentColor || ""))
       ? String(meta.accentColor)
       : "#4F46E5";
-    const line1 = title.slice(0, 28);
-    const line2 = title.length > 28 ? `${title.slice(28, 54)}${title.length > 54 ? "…" : ""}` : "";
-    const sub1 = subtext.slice(0, 44);
-    const sub2 = subtext.length > 44 ? `${subtext.slice(44, 86)}${subtext.length > 86 ? "…" : ""}` : "";
+    const titleLines = wrapSvgLines(title, 30, 3);
+    const subLines = wrapSvgLines(subtext, 44, 2);
+    const line1 = titleLines[0] || "";
+    const line2 = titleLines[1] || "";
+    const line3 = titleLines[2] || "";
+    const sub1 = subLines[0] || "";
+    const sub2 = subLines[1] || "";
+    const titleFont = titleLines.length >= 3 ? 18 : 22;
+    const subBaseY = titleLines.length >= 3 ? 196 : line2 ? 178 : 154;
 
     return (
       <div className={`${heightClass} w-full bg-slate-50 flex items-center justify-center overflow-hidden p-1.5`}>
@@ -92,21 +117,26 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
           <text x="121" y="62" fontFamily="Inter, Arial, sans-serif" fontSize="11" fontWeight="700" fill={accent} textAnchor="middle">
             {brandLabel}
           </text>
-          <text x="46" y="114" fontFamily="Inter, Arial, sans-serif" fontSize="22" fontWeight="700" fill="#0F172A">
+          <text x="46" y="114" fontFamily="Inter, Arial, sans-serif" fontSize={titleFont} fontWeight="700" fill="#0F172A">
             {line1}
           </text>
           {line2 && (
-            <text x="46" y="142" fontFamily="Inter, Arial, sans-serif" fontSize="22" fontWeight="700" fill="#0F172A">
+            <text x="46" y={titleLines.length >= 3 ? 138 : 142} fontFamily="Inter, Arial, sans-serif" fontSize={titleFont} fontWeight="700" fill="#0F172A">
               {line2}
             </text>
           )}
+          {line3 && (
+            <text x="46" y="162" fontFamily="Inter, Arial, sans-serif" fontSize={titleFont} fontWeight="700" fill="#0F172A">
+              {line3}
+            </text>
+          )}
           {sub1 && (
-            <text x="46" y={line2 ? 178 : 154} fontFamily="Inter, Arial, sans-serif" fontSize="13" fill="#475569">
+            <text x="46" y={subBaseY} fontFamily="Inter, Arial, sans-serif" fontSize="13" fill="#475569">
               {sub1}
             </text>
           )}
           {sub2 && (
-            <text x="46" y={line2 ? 198 : 174} fontFamily="Inter, Arial, sans-serif" fontSize="13" fill="#475569">
+            <text x="46" y={subBaseY + 20} fontFamily="Inter, Arial, sans-serif" fontSize="13" fill="#475569">
               {sub2}
             </text>
           )}

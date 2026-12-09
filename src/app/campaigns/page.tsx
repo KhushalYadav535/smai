@@ -203,6 +203,7 @@ export default function CampaignsPage() {
     if (!activeCampaign || updatingStatusTo) return;
     setUpdatingStatusTo(status);
     setError("");
+    setBanner("");
     const targetId = activeCampaign.id;
     const prevStatus = activeCampaign.status;
     setCampaigns((prev) => prev.map((c) => (c.id === targetId ? { ...c, status } : c)));
@@ -217,6 +218,10 @@ export default function CampaignsPage() {
       setBanner(
         status === "CANCELLED"
           ? "Campaign cancelled."
+          : status === "COMPLETED"
+          ? "Campaign completed."
+          : status === "ON_HOLD"
+          ? "Campaign paused on hold."
           : `Campaign moved to ${status}. Note: READY means prepared for launch, not automatically published.`
       );
       if (status === "CANCELLED" && prevStatus === "IN_REVIEW" && activeBrand?.id) {
@@ -418,12 +423,14 @@ export default function CampaignsPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  <button
-                    onClick={startEditingBrief}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                  >
-                    <Edit3 className="h-3.5 w-3.5" /> Edit Brief
-                  </button>
+                  {!["COMPLETED", "CANCELLED"].includes(activeCampaign.status) && (
+                    <button
+                      onClick={startEditingBrief}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" /> Edit Brief
+                    </button>
+                  )}
                   {["IDEA", "BRIEF_DRAFT", "CHANGES_REQUESTED"].includes(activeCampaign.status) && (
                     <button
                       onClick={submitApproval}

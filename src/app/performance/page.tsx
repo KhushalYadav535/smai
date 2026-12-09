@@ -264,6 +264,7 @@ export default function PerformancePage() {
     markDeleting(metricId, true);
     setError("");
     setMetrics((prev) => prev.filter((m) => m.id !== metricId));
+    setInsights([]);
     try {
       await apiRequest(`/performance/metrics/${metricId}`, { method: "DELETE" });
       setBanner("Metric record deleted.");
@@ -567,10 +568,10 @@ export default function PerformancePage() {
                         <td className="px-4 py-3">{m.impressions?.toLocaleString() ?? "—"}</td>
                         <td className="px-4 py-3">{m.engagements?.toLocaleString() ?? "—"}</td>
                         <td className="px-4 py-3">{m.clicks?.toLocaleString() ?? "—"}</td>
-                        <td className="px-4 py-3">{m.derivedCtr !== null && m.derivedCtr !== undefined ? `${m.derivedCtr}%` : "—"}</td>
+                        <td className="px-4 py-3">{m.derivedCtr !== null && m.derivedCtr !== undefined ? `${Number(m.derivedCtr).toFixed(2)}%` : "—"}</td>
                         <td className="px-4 py-3">{m.leads ?? "—"}</td>
                         <td className="px-4 py-3">{m.spend !== null && m.spend !== undefined ? `$${m.spend}` : "—"}</td>
-                        <td className="px-4 py-3">{m.derivedCpl !== null && m.derivedCpl !== undefined ? `$${m.derivedCpl}` : "—"}</td>
+                        <td className="px-4 py-3">{m.derivedCpl !== null && m.derivedCpl !== undefined ? `$${Number(m.derivedCpl).toFixed(2)}` : "—"}</td>
                         <td className="px-4 py-3 text-right">
                           <button
                             onClick={() => deleteMetric(m.id)}

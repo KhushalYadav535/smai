@@ -75,6 +75,7 @@ export function AppShell({
   const [brandMenuOpen, setBrandMenuOpen] = useState(false);
   const [highlightedBrandIdx, setHighlightedBrandIdx] = useState(-1);
   const brandMenuRef = useRef<HTMLDivElement | null>(null);
+  const brandTriggerRef = useRef<HTMLButtonElement | null>(null);
   const brandOptionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifLoading, setNotifLoading] = useState(false);
@@ -268,7 +269,11 @@ export function AppShell({
 
   useEffect(() => {
     if (brandMenuOpen && highlightedBrandIdx >= 0) {
-      brandOptionRefs.current[highlightedBrandIdx]?.scrollIntoView({ block: "nearest" });
+      const optEl = brandOptionRefs.current[highlightedBrandIdx];
+      optEl?.scrollIntoView({ block: "nearest" });
+      if (document.activeElement && brandMenuRef.current?.contains(document.activeElement)) {
+        optEl?.focus({ preventScroll: true });
+      }
     }
   }, [brandMenuOpen, highlightedBrandIdx]);
 
@@ -278,6 +283,7 @@ export function AppShell({
     selectBrand(opt.biz.id, opt.br.id);
     setBrandMenuOpen(false);
     setHighlightedBrandIdx(idx);
+    requestAnimationFrame(() => brandTriggerRef.current?.focus({ preventScroll: true }));
   }
 
   function handleBrandSwitcherKeyDown(e: React.KeyboardEvent) {
@@ -363,6 +369,7 @@ export function AppShell({
             {/* Business & Brand Switcher (DOM listbox so mouse clicks & keyboard navigation both work reliably) */}
             <div className="relative" ref={brandMenuRef}>
               <button
+                ref={brandTriggerRef}
                 id="brand-switcher"
                 type="button"
                 role="combobox"
@@ -385,6 +392,9 @@ export function AppShell({
                   });
                 }}
                 onKeyDown={handleBrandSwitcherKeyDown}
+                onKeyUp={(e) => {
+                  if (e.key === " ") e.preventDefault();
+                }}
                 className="flex items-center justify-between gap-2 min-w-[220px] max-w-[340px] bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg px-3 py-1.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 cursor-pointer"
               >
                 <span className="truncate">
@@ -421,9 +431,21 @@ export function AppShell({
                             }}
                             type="button"
                             role="option"
+                            tabIndex={-1}
                             aria-selected={isSelected}
                             onMouseEnter={() => {
                               if (flatIdx >= 0) setHighlightedBrandIdx(flatIdx);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                commitBrandOption(flatIdx);
+                                return;
+                              }
+                              handleBrandSwitcherKeyDown(e);
+                            }}
+                            onKeyUp={(e) => {
+                              if (e.key === " ") e.preventDefault();
                             }}
                             onClick={() => {
                               selectBrand(biz.id, br.id);

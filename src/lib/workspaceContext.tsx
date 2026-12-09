@@ -195,24 +195,36 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       return inFlightRefreshRef.current;
     }
 
-    const promise = apiRequest<{
-      user: WorkspaceUser;
-      tenant: TenantInfo;
-      businesses: BusinessSummary[];
-      counts: {
-        unreadNotifications: number;
-        pendingApprovals: number;
-        pendingApprovalsByBrand?: Record<string, number>;
-      };
-    }>("/me")
+    const fetchMe = () =>
+      apiRequest<{
+        user: WorkspaceUser;
+        tenant: TenantInfo;
+        businesses: BusinessSummary[];
+        counts: {
+          unreadNotifications: number;
+          pendingApprovals: number;
+          pendingApprovalsByBrand?: Record<string, number>;
+        };
+      }>("/me", { timeoutMs: 30000 });
+
+    const promise = fetchMe()
+      .catch(async (err: any) => {
+        if (err?.status === 401 || err?.status === 403) {
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, 700));
+        return fetchMe();
+      })
       .then((data) => {
         applyWorkspacePayload(data);
       })
-      .catch(() => {
-        setStoredToken(null);
-        setUser(null);
-        setTenant(null);
-        setBusinesses([]);
+      .catch((err: any) => {
+        if (err?.status === 401 || err?.status === 403) {
+          setStoredToken(null);
+          setUser(null);
+          setTenant(null);
+          setBusinesses([]);
+        }
       })
       .finally(() => {
         inFlightRefreshRef.current = null;
