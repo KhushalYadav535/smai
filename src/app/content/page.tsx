@@ -43,7 +43,10 @@ interface CreativeAsset {
 }
 
 function wrapSvgLines(text: string, maxChars: number, maxLines: number): string[] {
-  const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+  const cleanText = String(text || "")
+    .replace(/(?:\.\.\.|…)+$/g, "")
+    .trim();
+  const words = cleanText.split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
   const lines: string[] = [];
   let current = "";
@@ -67,23 +70,23 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
   const isSvgAsset = asset.mimeType === "image/svg+xml";
 
   if (isSvgAsset && meta) {
-    const rawTitle = meta.headline || meta.rawHeadline || meta.conceptTitle || asset.originalFilename.replace(/\.[^.]+$/, "");
-    const title = String(rawTitle || "Brand Visual Concept");
+    const rawMetaTitle = meta.headline || meta.rawHeadline || meta.conceptTitle || asset.originalFilename.replace(/\.[^.]+$/, "");
+    const title = String(rawMetaTitle || "Brand Visual Concept").replace(/(?:\.\.\.|…)+\s*$/g, "").trim();
     const subtext = String(meta.subtext || meta.keyHighlight || meta.subtitle || meta.captionSuggestion || meta.altText || "");
     const brandLabel = String(meta.brandName || "Brand Concept").slice(0, 24);
     const ctaLabel = String(meta.ctaText || "Learn More").slice(0, 18);
     const accent = /^#[0-9a-fA-F]{3,8}$/.test(String(meta.accentColor || ""))
       ? String(meta.accentColor)
       : "#4F46E5";
-    const titleLines = wrapSvgLines(title, 30, 3);
+    const titleLines = wrapSvgLines(title, 32, 3);
     const subLines = wrapSvgLines(subtext, 44, 2);
     const line1 = titleLines[0] || "";
     const line2 = titleLines[1] || "";
     const line3 = titleLines[2] || "";
     const sub1 = subLines[0] || "";
     const sub2 = subLines[1] || "";
-    const titleFont = titleLines.length >= 3 ? 18 : 22;
-    const subBaseY = titleLines.length >= 3 ? 196 : line2 ? 178 : 154;
+    const titleFont = titleLines.length >= 3 ? 16 : titleLines.length === 2 ? 18 : 22;
+    const subBaseY = titleLines.length >= 3 ? 190 : line2 ? 174 : 152;
 
     return (
       <div className={`${heightClass} w-full bg-slate-50 flex items-center justify-center overflow-hidden p-1.5`}>
@@ -491,7 +494,13 @@ export default function ContentStudioPage() {
     try {
       const res = await apiRequest<{ contentItem: ContentItem }>(
         `/content/${activeItem.id}/generate-variants`,
-        { method: "POST", body: { coreCopy: activeVersion?.coreCopy } }
+        {
+          method: "POST",
+          body: {
+            coreCopy: activeVersion?.coreCopy,
+            cta: activeVersion?.cta,
+          },
+        }
       );
       setItems((prev) => prev.map((i) => (i.id === res.contentItem.id ? res.contentItem : i)));
       setSelectedVer(res.contentItem.currentVersion);

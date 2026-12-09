@@ -58,6 +58,7 @@ export default function CampaignsPage() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackComment, setFeedbackComment] = useState("");
   const [feedbackRating, setFeedbackRating] = useState<"POSITIVE" | "NEGATIVE" | "CORRECTION">("CORRECTION");
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
   const [form, setForm] = useState({
     name: "",
     objective: "",
@@ -289,7 +290,9 @@ export default function CampaignsPage() {
 
   async function submitCampaignFeedback(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand || !activeCampaign) return;
+    if (!activeBrand || !activeCampaign || submittingFeedback) return;
+    setSubmittingFeedback(true);
+    setError("");
     try {
       await apiRequest("/feedback", {
         method: "POST",
@@ -309,6 +312,8 @@ export default function CampaignsPage() {
       setBanner("Campaign feedback recorded for Agency Learning Engine.");
     } catch (err: any) {
       setError(err?.message || "Failed to record feedback.");
+    } finally {
+      setSubmittingFeedback(false);
     }
   }
 
@@ -749,10 +754,22 @@ export default function CampaignsPage() {
             </select>
             <textarea rows={3} required value={feedbackComment} onChange={(e) => setFeedbackComment(e.target.value)} placeholder="What should Campaign Planner improve?" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setFeedbackOpen(false)} className="px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold">Cancel</button>
-              <button type="submit" className="px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">Submit</button>
+              <button type="button" onClick={() => setFeedbackOpen(false)} disabled={submittingFeedback} className="px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold disabled:opacity-50">Cancel</button>
+              <button type="submit" disabled={submittingFeedback} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer">
+                {submittingFeedback && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {submittingFeedback ? "Submitting..." : "Submit"}
+              </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {banner && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-lg flex items-center gap-2"
+        >
+          <span>{banner}</span>
         </div>
       )}
     </AppShell>

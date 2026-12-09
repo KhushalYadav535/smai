@@ -150,9 +150,25 @@ export default function ResponsesPage() {
   }
 
   function copyReply(id: string, text: string) {
-    navigator.clipboard.writeText(text);
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    } else if (typeof document !== "undefined") {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {
+        // Ignore clipboard fallback failures
+      }
+    }
     setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 1500);
+    setBanner("Draft reply copied to clipboard.");
+    setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 2000);
   }
 
   async function deleteInteraction(id: string) {
@@ -452,6 +468,15 @@ export default function ResponsesPage() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {banner && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-lg"
+        >
+          {banner}
         </div>
       )}
     </AppShell>

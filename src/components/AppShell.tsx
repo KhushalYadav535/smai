@@ -151,6 +151,30 @@ export function AppShell({
     }
   }
 
+  const flatBrandOptions = businesses.flatMap((biz) =>
+    biz.brands.map((br) => ({ biz, br }))
+  );
+  const selectedBrandIdx = flatBrandOptions.findIndex(
+    (opt) => opt.br.id === activeBrand?.id
+  );
+  const activeOptionIdx =
+    highlightedBrandIdx >= 0 && highlightedBrandIdx < flatBrandOptions.length
+      ? highlightedBrandIdx
+      : selectedBrandIdx >= 0
+      ? selectedBrandIdx
+      : 0;
+  const activeHighlightedOption = flatBrandOptions[activeOptionIdx] || null;
+
+  useEffect(() => {
+    if (brandMenuOpen && highlightedBrandIdx >= 0) {
+      const optEl = brandOptionRefs.current[highlightedBrandIdx];
+      optEl?.scrollIntoView({ block: "nearest" });
+      if (document.activeElement && brandMenuRef.current?.contains(document.activeElement)) {
+        optEl?.focus({ preventScroll: true });
+      }
+    }
+  }, [brandMenuOpen, highlightedBrandIdx]);
+
   if (loading || !user) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
@@ -252,30 +276,6 @@ export function AppShell({
       </div>
     </div>
   );
-
-  const flatBrandOptions = businesses.flatMap((biz) =>
-    biz.brands.map((br) => ({ biz, br }))
-  );
-  const selectedBrandIdx = flatBrandOptions.findIndex(
-    (opt) => opt.br.id === activeBrand?.id
-  );
-  const activeOptionIdx =
-    highlightedBrandIdx >= 0 && highlightedBrandIdx < flatBrandOptions.length
-      ? highlightedBrandIdx
-      : selectedBrandIdx >= 0
-      ? selectedBrandIdx
-      : 0;
-  const activeHighlightedOption = flatBrandOptions[activeOptionIdx] || null;
-
-  useEffect(() => {
-    if (brandMenuOpen && highlightedBrandIdx >= 0) {
-      const optEl = brandOptionRefs.current[highlightedBrandIdx];
-      optEl?.scrollIntoView({ block: "nearest" });
-      if (document.activeElement && brandMenuRef.current?.contains(document.activeElement)) {
-        optEl?.focus({ preventScroll: true });
-      }
-    }
-  }, [brandMenuOpen, highlightedBrandIdx]);
 
   function commitBrandOption(idx: number) {
     const opt = flatBrandOptions[idx];

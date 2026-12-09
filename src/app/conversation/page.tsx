@@ -80,6 +80,7 @@ export default function ConversationPage() {
   const creatingConvPromiseRef = useRef<Promise<string> | null>(null);
   const sendingRef = useRef(false);
   const pendingSendKeyRef = useRef<{ convId: string; text: string; key: string } | null>(null);
+  const summaryPollAttemptsRef = useRef<Record<string, number>>({});
 
   const loadConversations = useCallback(async (brandIdOverride?: string, silent = false) => {
     const targetBrandId = brandIdOverride || activeBrand?.id;
@@ -145,22 +146,41 @@ export default function ConversationPage() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length]);
 
-  // Poll active running workflow updates every 2.5s until done
+  // Poll active running workflow updates every 2.5s until done AND ensure completed workflows deliver RECOMMENDATION_CARD (Z2)
   const activeRunningWorkflow = workflows.find((w) =>
     ["CREATED", "READY", "RUNNING"].includes(w.status)
   );
+  const workflowNeedingSummary = workflows.find(
+    (w) =>
+      ["COMPLETED", "WAITING_FOR_USER"].includes(w.status) &&
+      !messages.some(
+        (m) => m.structuredPayload?.type === "RECOMMENDATION_CARD" && m.structuredPayload?.workflowId === w.id
+      ) &&
+      (summaryPollAttemptsRef.current[w.id] || 0) < 4
+  );
 
   useEffect(() => {
-    if (!activeRunningWorkflow || !activeConvId) return;
+    const targetWf = activeRunningWorkflow || workflowNeedingSummary;
+    if (!targetWf || !activeConvId) return;
+    const isTerminalMissingSummary = !activeRunningWorkflow && Boolean(workflowNeedingSummary);
+    const delayMs = isTerminalMissingSummary ? 1200 : 2500;
     const timer = setInterval(async () => {
+      if (isTerminalMissingSummary) {
+        const attempts = (summaryPollAttemptsRef.current[targetWf.id] || 0) + 1;
+        summaryPollAttemptsRef.current[targetWf.id] = attempts;
+        if (attempts > 4) {
+          clearInterval(timer);
+          return;
+        }
+      }
       const nextWfs = await loadMessages(activeConvId);
       const stillRunning = (nextWfs || []).some((w) => ["CREATED", "READY", "RUNNING"].includes(w.status));
       if (!stillRunning) {
         refreshWorkspace().catch(() => {});
       }
-    }, 3000);
+    }, delayMs);
     return () => clearInterval(timer);
-  }, [activeRunningWorkflow?.id, activeRunningWorkflow?.status, activeConvId, loadMessages, refreshWorkspace]);
+  }, [activeRunningWorkflow?.id, activeRunningWorkflow?.status, workflowNeedingSummary?.id, activeConvId, loadMessages, refreshWorkspace]);
 
   async function ensureActiveConversationId(titleHint: string) {
     if (activeConvId) return activeConvId;
@@ -803,19 +823,36 @@ export default function ConversationPage() {
                     )}
 
                     {/* Workflow Launched quick link */}
-                    {payload?.type === "WORKFLOW_LAUNCHED" && Array.isArray(payload.links) && (
-                      <div className="mt-2.5 flex flex-wrap gap-2">
-                        {payload.links.map((lnk: any, idx: number) => (
-                          <Link
-                            key={idx}
-                            href={lnk.path}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-indigo-600 hover:bg-indigo-50"
-                          >
-                            {lnk.label} <ArrowUpRight className="h-3.5 w-3.5" />
-                          </Link>
-                        ))}
-                      </div>
-                    )}
+                    {payload?.type === "WORKFLOW_LAUNCHED" && Array.isArray(payload.links) && (() => {
+                      const launchedWf = payload.workflowId
+                        ? workflows.find((w) => w.id === payload.workflowId)
+                        : null;
+                      const isDone = launchedWf && ["COMPLETED", "WAITING_FOR_USER"].includes(launchedWf.status);
+                      const hasRecCard = payload.workflowId
+                        ? messages.some(
+                            (m) =>
+                              m.structuredPayload?.type === "RECOMMENDATION_CARD" &&
+                              m.structuredPayload?.workflowId === payload.workflowId
+                          )
+                        : false;
+                      const fallbackLinks =
+                        isDone && !hasRecCard && msg.intent === "AD_SIMULATION" && !payload.links.some((l: any) => l.path === "/performance?tab=simulation")
+                          ? [...payload.links, { label: "Open Ad Simulation", path: "/performance?tab=simulation", id: payload.workflowId }]
+                          : payload.links;
+                      return (
+                        <div className="mt-2.5 flex flex-wrap gap-2">
+                          {fallbackLinks.map((lnk: any, idx: number) => (
+                            <Link
+                              key={idx}
+                              href={lnk.path}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-indigo-600 hover:bg-indigo-50"
+                            >
+                              {lnk.label} <ArrowUpRight className="h-3.5 w-3.5" />
+                            </Link>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               );

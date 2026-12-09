@@ -120,6 +120,7 @@ export default function ActivitiesPage() {
   const [proposing, setProposing] = useState(false);
   const [evaluatingId, setEvaluatingId] = useState<string | null>(null);
   const [activatingId, setActivatingId] = useState<string | null>(null);
+  const [rollingBackKey, setRollingBackKey] = useState<string | null>(null);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
 
@@ -361,6 +362,10 @@ export default function ActivitiesPage() {
   }
 
   async function rollbackSkill(skillId: string, targetVersion: number) {
+    const key = `${skillId}:${targetVersion}`;
+    if (rollingBackKey) return;
+    setRollingBackKey(key);
+    setError("");
     try {
       const res = await apiRequest<{ skill: SkillItem }>(`/learning/skills/${skillId}/rollback`, {
         method: "POST",
@@ -381,6 +386,8 @@ export default function ActivitiesPage() {
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Rollback failed.");
+    } finally {
+      setRollingBackKey(null);
     }
   }
 
@@ -847,15 +854,26 @@ export default function ActivitiesPage() {
                         {v.version !== s.activeVersionNumber && (
                           <button
                             onClick={() => rollbackSkill(s.id, v.version)}
-                            className="inline-flex items-center gap-0.5 text-[11px] px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium cursor-pointer"
+                            disabled={Boolean(rollingBackKey)}
+                            className="inline-flex items-center gap-0.5 text-[11px] px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium disabled:opacity-50 cursor-pointer"
                             title={
                               v.version > s.activeVersionNumber
                                 ? `Restore v${v.version}`
                                 : `Rollback to v${v.version}`
                             }
                           >
-                            <RotateCcw className="h-3 w-3" />{" "}
-                            {v.version > s.activeVersionNumber ? "Restore" : "Rollback"}
+                            {rollingBackKey === `${s.id}:${v.version}` ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <RotateCcw className="h-3 w-3" />
+                            )}{" "}
+                            {rollingBackKey === `${s.id}:${v.version}`
+                              ? v.version > s.activeVersionNumber
+                                ? "Restoring..."
+                                : "Rolling back..."
+                              : v.version > s.activeVersionNumber
+                              ? "Restore"
+                              : "Rollback"}
                           </button>
                         )}
                       </div>
@@ -974,6 +992,15 @@ export default function ActivitiesPage() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {banner && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-lg"
+        >
+          {banner}
         </div>
       )}
     </AppShell>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Brain,
@@ -132,40 +132,52 @@ export default function BrandsPage() {
   const [executingResearch, setExecutingResearch] = useState(false);
   const [savingDomains, setSavingDomains] = useState(false);
   const [savingPolicy, setSavingPolicy] = useState(false);
+  const [savingFact, setSavingFact] = useState(false);
+  const [invitingMember, setInvitingMember] = useState(false);
+  const [updatingMemberId, setUpdatingMemberId] = useState<string | null>(null);
   const [savingPermField, setSavingPermField] = useState<string | null>(null);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
+  const permQueueRef = useRef<Record<string, Promise<void>>>({});
+  const permSeqRef = useRef<Record<string, number>>({});
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
 
   const loadAdminData = useCallback(async () => {
     const brandId = activeBrand?.id;
     if (!brandId || !["OWNER", "ADMIN"].includes(currentUser?.role || "")) return;
-    try {
-      const [membersRes, rolesRes, retRes, bmRes] = await Promise.all([
-        apiRequest<{ members: any[] }>("/team/members"),
-        apiRequest<{ roles: any[] }>("/team/roles"),
-        apiRequest<{
-          retentionDays: number;
-          expiredArchivedConversations: number;
-          communicationCadence?: "CONSERVATIVE" | "BALANCED" | "PROACTIVE";
-        }>("/tenant/retention"),
-        apiRequest<{ members: any[] }>(`/brands/${brandId}/members`),
-      ]);
-      setTeamMembers(membersRes.members || []);
-      setRoles(rolesRes.roles || []);
-      setRetentionInfo(retRes);
-      if (retRes.communicationCadence) {
-        setCadenceInput(retRes.communicationCadence);
+    const [membersRes, rolesRes, retRes, bmRes] = await Promise.allSettled([
+      apiRequest<{ members: any[] }>("/team/members"),
+      apiRequest<{ roles: any[] }>("/team/roles"),
+      apiRequest<{
+        retentionDays: number;
+        expiredArchivedConversations: number;
+        communicationCadence?: "CONSERVATIVE" | "BALANCED" | "PROACTIVE";
+      }>("/tenant/retention"),
+      apiRequest<{ members: any[] }>(`/brands/${brandId}/members`),
+    ]);
+    if (membersRes.status === "fulfilled") {
+      setTeamMembers(membersRes.value.members || []);
+    }
+    if (rolesRes.status === "fulfilled") {
+      setRoles(rolesRes.value.roles || []);
+    }
+    if (retRes.status === "fulfilled") {
+      const r = retRes.value;
+      setRetentionInfo(r);
+      if (r.communicationCadence) {
+        setCadenceInput(r.communicationCadence);
       }
-      if (typeof retRes.retentionDays === "number") {
-        setRetentionDaysInput(String(retRes.retentionDays));
+      if (typeof r.retentionDays === "number") {
+        setRetentionDaysInput(String(r.retentionDays));
       }
       updateTenantInfo({
-        ...(retRes.communicationCadence ? { communicationCadence: retRes.communicationCadence } : {}),
-        ...(typeof retRes.retentionDays === "number" ? { retentionDays: retRes.retentionDays } : {}),
+        ...(r.communicationCadence ? { communicationCadence: r.communicationCadence } : {}),
+        ...(typeof r.retentionDays === "number" ? { retentionDays: r.retentionDays } : {}),
       });
-      setBrandMembers(bmRes.members || []);
-    } catch {
-      // Admin endpoints loaded best-effort when switching to Team/Org tabs
+    }
+    if (bmRes.status === "fulfilled") {
+      setBrandMembers(bmRes.value.members || []);
     }
   }, [activeBrand?.id, currentUser?.role, updateTenantInfo]);
 
@@ -210,7 +222,8 @@ export default function BrandsPage() {
   }, [tenant?.communicationCadence, tenant?.retentionDays]);
 
   useEffect(() => {
-    loadBrandWorkspace(false);
+    const isAdminTab = tabRef.current === "org" || tabRef.current === "team";
+    loadBrandWorkspace(isAdminTab && !loading);
   }, [activeBrand?.id]);
 
   useEffect(() => {
@@ -227,10 +240,11 @@ export default function BrandsPage() {
 
   async function saveFact(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand || !activeBusiness) return;
+    if (!activeBrand || !activeBusiness || savingFact) return;
+    setSavingFact(true);
     setError("");
     try {
-      const res = await apiRequest<{ conflictDetected: boolean }>("/brain/facts", {
+      const res = await apiRequest<{ fact?: BrainFact; conflictDetected: boolean }>("/brain/facts", {
         method: "POST",
         body: {
           businessId: activeBusiness.id,
@@ -243,6 +257,9 @@ export default function BrandsPage() {
           provenance: "USER_CONFIRMED",
         },
       });
+      if (res.fact) {
+        setFacts((prev) => [res.fact!, ...prev.filter((f) => f.id !== res.fact!.id)]);
+      }
       setFactOpen(false);
       setFactForm({ scopeType: "BRAND", category: "PROFILE", key: "", title: "", value: "" });
       setBanner(
@@ -253,6 +270,8 @@ export default function BrandsPage() {
       await loadBrandWorkspace(true);
     } catch (err: any) {
       setError(err?.message || "Failed to save fact.");
+    } finally {
+      setSavingFact(false);
     }
   }
 
@@ -309,7 +328,14 @@ export default function BrandsPage() {
       fd.append("businessId", activeBusiness.id);
       fd.append("brandId", activeBrand.id);
       fd.append("title", file.name);
-      await apiRequest("/knowledge/documents", { method: "POST", body: fd, isFormData: true });
+      const res = await apiRequest<{ document?: KnowledgeDocument }>("/knowledge/documents", {
+        method: "POST",
+        body: fd,
+        isFormData: true,
+      });
+      if (res.document) {
+        setDocuments((prev) => [res.document!, ...prev.filter((d) => d.id !== res.document!.id)]);
+      }
       setBanner(`Uploaded "${file.name}" and extracted candidate facts for your confirmation.`);
       await loadBrandWorkspace(true);
     } catch (err: any) {
@@ -326,10 +352,13 @@ export default function BrandsPage() {
     setUploadingDoc(true);
     setError("");
     try {
-      await apiRequest("/knowledge/documents", {
+      const res = await apiRequest<{ document?: KnowledgeDocument }>("/knowledge/documents", {
         method: "POST",
         body: { businessId: activeBusiness.id, brandId: activeBrand.id, url: urlInput },
       });
+      if (res.document) {
+        setDocuments((prev) => [res.document!, ...prev.filter((d) => d.id !== res.document!.id)]);
+      }
       setUrlInput("");
       setBanner("Reference URL processed. Review extracted facts before confirming.");
       await loadBrandWorkspace(true);
@@ -353,30 +382,44 @@ export default function BrandsPage() {
     }
   }
 
-  async function togglePermission(field: keyof ResearchPermission, value: boolean) {
+  function togglePermission(field: keyof ResearchPermission, value: boolean) {
     if (!activeBrand) return;
-    const prevPerms = permissions;
+    const brandIdSnapshot = activeBrand.id;
+    const fieldKey = `${brandIdSnapshot}:${String(field)}`;
+    const nextSeq = (permSeqRef.current[fieldKey] || 0) + 1;
+    permSeqRef.current[fieldKey] = nextSeq;
     setSavingPermField(String(field));
     setError("");
     setPermissions((prev) => (prev ? { ...prev, [field]: value } : prev));
-    try {
-      const res = await apiRequest<{ permissions: ResearchPermission }>(
-        `/brands/${activeBrand.id}/research-permissions`,
-        {
-          method: "PATCH",
-          body: { [field]: value },
+
+    const prevQueue = permQueueRef.current[fieldKey] || Promise.resolve();
+    const runNext = prevQueue.then(async () => {
+      try {
+        const res = await apiRequest<{ permissions: ResearchPermission }>(
+          `/brands/${brandIdSnapshot}/research-permissions`,
+          {
+            method: "PATCH",
+            body: { [field]: value },
+          }
+        );
+        if (permSeqRef.current[fieldKey] === nextSeq) {
+          setPermissions((prev) =>
+            prev ? { ...prev, ...res.permissions, [field]: res.permissions[field] } : res.permissions
+          );
+          setBanner("Research permissions updated.");
         }
-      );
-      setPermissions((prev) =>
-        prev ? { ...prev, ...res.permissions, [field]: res.permissions[field] } : res.permissions
-      );
-      setBanner("Research permissions updated.");
-    } catch (err: any) {
-      setPermissions(prevPerms);
-      setError(err?.message || "Could not update permissions.");
-    } finally {
-      setSavingPermField((curr) => (curr === String(field) ? null : curr));
-    }
+      } catch (err: any) {
+        if (permSeqRef.current[fieldKey] === nextSeq) {
+          setPermissions((prev) => (prev ? { ...prev, [field]: !value } : prev));
+          setError(err?.message || "Could not update permissions.");
+        }
+      } finally {
+        if (permSeqRef.current[fieldKey] === nextSeq) {
+          setSavingPermField((curr) => (curr === String(field) ? null : curr));
+        }
+      }
+    });
+    permQueueRef.current[fieldKey] = runNext;
   }
 
   async function saveDomains() {
@@ -522,23 +565,49 @@ export default function BrandsPage() {
 
   async function inviteTeamMember(e: React.FormEvent) {
     e.preventDefault();
+    if (invitingMember) return;
+    setInvitingMember(true);
+    setError("");
     try {
-      await apiRequest("/team/members", { method: "POST", body: inviteForm });
+      const res = await apiRequest<{ member?: any }>("/team/members", {
+        method: "POST",
+        body: inviteForm,
+      });
+      if (res.member) {
+        setTeamMembers((prev) => [...prev.filter((m) => m.id !== res.member.id), res.member]);
+      }
       setInviteForm({ name: "", email: "", password: "", role: "OPERATOR" });
       setBanner("Team member added to workspace.");
       await loadAdminData();
     } catch (err: any) {
       setError(err?.message || "Failed to add team member.");
+    } finally {
+      setInvitingMember(false);
     }
   }
 
   async function updateMemberRole(membershipId: string, role: string) {
+    const prevMembers = teamMembers;
+    setUpdatingMemberId(membershipId);
+    setError("");
+    setTeamMembers((prev) => prev.map((m) => (m.id === membershipId ? { ...m, role } : m)));
     try {
-      await apiRequest(`/team/members/${membershipId}`, { method: "PATCH", body: { role } });
+      const res = await apiRequest<{ member?: any }>(`/team/members/${membershipId}`, {
+        method: "PATCH",
+        body: { role },
+      });
+      if (res.member) {
+        setTeamMembers((prev) =>
+          prev.map((m) => (m.id === membershipId ? { ...m, ...res.member } : m))
+        );
+      }
       setBanner("Member role updated.");
       await loadAdminData();
     } catch (err: any) {
+      setTeamMembers(prevMembers);
       setError(err?.message || "Could not update member role.");
+    } finally {
+      setUpdatingMemberId(null);
     }
   }
 
@@ -1251,7 +1320,11 @@ export default function BrandsPage() {
                           <StatusBadge status="ACTIVE" />
                         ) : (
                           <button
-                            onClick={() => selectBrand(biz.id, br.id)}
+                            type="button"
+                            onClick={() => {
+                              selectBrand(biz.id, br.id);
+                              setBanner(`Switched active brand context to "${br.name}".`);
+                            }}
                             className="text-xs font-semibold text-indigo-600 hover:underline cursor-pointer"
                           >
                             Switch to Brand
@@ -1406,8 +1479,13 @@ export default function BrandsPage() {
                       ))}
                     </select>
                   </div>
-                  <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">
-                    Add Member
+                  <button
+                    type="submit"
+                    disabled={invitingMember}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                  >
+                    {invitingMember && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    {invitingMember ? "Adding..." : "Add Member"}
                   </button>
                 </form>
 
@@ -1479,14 +1557,17 @@ export default function BrandsPage() {
                         <div className="flex items-center gap-2 flex-wrap">
                           <select
                             value={m.role}
-                            disabled={m.userId === currentUser?.id}
+                            disabled={m.userId === currentUser?.id || updatingMemberId === m.id}
                             onChange={(e) => updateMemberRole(m.id, e.target.value)}
-                            className="px-2 py-1 rounded border border-slate-300"
+                            className="px-2 py-1 rounded border border-slate-300 disabled:opacity-50"
                           >
                             {["OWNER", "ADMIN", "OPERATOR", "APPROVER", "VIEWER"].map((r) => (
                               <option key={r} value={r}>{r}</option>
                             ))}
                           </select>
+                          {updatingMemberId === m.id && (
+                            <span className="text-[11px] font-medium text-indigo-600">Saving role...</span>
+                          )}
                           {isWorkspaceAdmin ? (
                             <span className="px-2.5 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
                               Full Workspace Access
@@ -1603,9 +1684,11 @@ export default function BrandsPage() {
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                disabled={savingFact}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
               >
-                Save Fact
+                {savingFact && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {savingFact ? "Saving..." : "Save Fact"}
               </button>
             </div>
           </form>
@@ -1844,6 +1927,15 @@ export default function BrandsPage() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {banner && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-lg"
+        >
+          {banner}
         </div>
       )}
     </AppShell>
