@@ -105,8 +105,15 @@ export default function StrategyPage() {
 
   useEffect(() => {
     setSelectedId(null);
+    setBanner("");
     loadStrategies(false);
   }, [activeBrand?.id, loadStrategies]);
+
+  useEffect(() => {
+    if (!banner) return;
+    const t = setTimeout(() => setBanner(""), 6500);
+    return () => clearTimeout(t);
+  }, [banner]);
 
   const activeStrategy = strategies.find((s) => s.id === selectedId) || null;
   const activeVersion =
@@ -361,7 +368,7 @@ export default function StrategyPage() {
           {/* Strategy List */}
           <div className="lg:col-span-4 space-y-2.5">
             <div className="px-1 text-xs font-bold uppercase tracking-wider text-slate-500">
-              Brand Strategies ({strategies.length})
+              {loading ? "Brand Strategies" : `Brand Strategies (${strategies.length})`}
             </div>
             {strategies.map((s) => (
               <button

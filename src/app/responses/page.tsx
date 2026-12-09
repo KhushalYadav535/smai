@@ -72,8 +72,15 @@ export default function ResponsesPage() {
   }, [activeBrand?.id]);
 
   useEffect(() => {
+    setBanner("");
     loadInteractions(false);
   }, [loadInteractions]);
+
+  useEffect(() => {
+    if (!banner) return;
+    const t = setTimeout(() => setBanner(""), 6500);
+    return () => clearTimeout(t);
+  }, [banner]);
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();

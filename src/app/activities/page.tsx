@@ -95,6 +95,8 @@ export default function ActivitiesPage() {
   const loadedBrandRef = useRef<string | null>(null);
   const [tab, setTab] = useState<"activities" | "approvals" | "learning" | "audit">("activities");
   const [auditScope, setAuditScope] = useState<"brand" | "tenant">("brand");
+  const auditScopeRef = useRef<"brand" | "tenant">("brand");
+  auditScopeRef.current = auditScope;
   const [filter, setFilter] = useState("ALL");
   const [activities, setActivities] = useState<ActivityWorkflow[]>([]);
   const [approvals, setApprovals] = useState<ApprovalItem[]>([]);
@@ -102,6 +104,7 @@ export default function ActivitiesPage() {
   const [proposals, setProposals] = useState<ProposalItem[]>([]);
   const [agents, setAgents] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [decisionModal, setDecisionModal] = useState<{
@@ -128,6 +131,24 @@ export default function ActivitiesPage() {
     }
   }, []);
 
+  const loadAuditLogs = useCallback(async (targetScope = auditScope) => {
+    const brandId = activeBrand?.id;
+    if (!brandId) return;
+    setAuditLoading(true);
+    try {
+      const auditUrl =
+        targetScope === "tenant"
+          ? "/audit-logs?scope=tenant"
+          : `/audit-logs?brandId=${brandId}`;
+      const auditRes = await apiRequest<{ auditLogs: any[] }>(auditUrl);
+      setAuditLogs(auditRes.auditLogs || []);
+    } catch {
+      // Retain existing logs if scoped audit fetch fails transiently
+    } finally {
+      setAuditLoading(false);
+    }
+  }, [activeBrand?.id, auditScope]);
+
   const loadAll = useCallback(async (manual = false, silent = false) => {
     const brandId = activeBrand?.id;
     if (!brandId) return;
@@ -139,7 +160,7 @@ export default function ActivitiesPage() {
     }
     try {
       const auditUrl =
-        auditScope === "tenant"
+        auditScopeRef.current === "tenant"
           ? "/audit-logs?scope=tenant"
           : `/audit-logs?brandId=${brandId}`;
       const [actRes, appRes, skillRes, propRes, agentRes, auditRes] = await Promise.all([
@@ -176,11 +197,21 @@ export default function ActivitiesPage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [activeBrand?.id, auditScope, setBrandPendingApprovals]);
+  }, [activeBrand?.id, setBrandPendingApprovals]);
 
   useEffect(() => {
     loadAll(false, false);
   }, [loadAll]);
+
+  useEffect(() => {
+    loadAuditLogs(auditScope);
+  }, [auditScope, loadAuditLogs]);
+
+  useEffect(() => {
+    if (!banner) return;
+    const t = setTimeout(() => setBanner(""), 6500);
+    return () => clearTimeout(t);
+  }, [banner]);
 
   async function handleApprovalDecision(e: React.FormEvent) {
     e.preventDefault();
@@ -415,6 +446,8 @@ export default function ActivitiesPage() {
                 if (t.id === "approvals") {
                   loadAll(false, true);
                   refreshWorkspace().catch(() => {});
+                } else if (t.id === "audit") {
+                  loadAuditLogs(auditScope);
                 }
               }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
@@ -778,7 +811,9 @@ export default function ActivitiesPage() {
           {/* Skills & Rollback Table */}
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 font-semibold text-sm text-slate-800">
-              Active Specialist Agents ({agents.length}) & Reusable Skills ({skills.length})
+              {loading
+                ? "Active Specialist Agents & Reusable Skills"
+                : `Active Specialist Agents (${agents.length}) & Reusable Skills (${skills.length})`}
             </div>
             <div className="divide-y divide-slate-100">
               {skills.map((s) => (
@@ -813,9 +848,14 @@ export default function ActivitiesPage() {
                           <button
                             onClick={() => rollbackSkill(s.id, v.version)}
                             className="inline-flex items-center gap-0.5 text-[11px] px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium cursor-pointer"
-                            title={`Rollback to v${v.version}`}
+                            title={
+                              v.version > s.activeVersionNumber
+                                ? `Restore v${v.version}`
+                                : `Rollback to v${v.version}`
+                            }
                           >
-                            <RotateCcw className="h-3 w-3" /> Rollback
+                            <RotateCcw className="h-3 w-3" />{" "}
+                            {v.version > s.activeVersionNumber ? "Restore" : "Rollback"}
                           </button>
                         )}
                       </div>
@@ -860,6 +900,12 @@ export default function ActivitiesPage() {
             )}
           </div>
           <div className="divide-y divide-slate-100 text-xs">
+            {auditLoading && (
+              <div className="px-5 py-2.5 text-xs text-slate-500 flex items-center gap-1.5 bg-slate-50/70">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
+                Loading {auditScope === "tenant" ? "tenant-wide" : "brand"} audit logs...
+              </div>
+            )}
             {auditLogs.map((log) => (
               <div key={log.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2">
                 <div>

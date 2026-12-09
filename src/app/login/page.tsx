@@ -18,13 +18,13 @@ export default function LoginPage() {
 
   // Pre-warm backend server when visiting /login so Demo Workspace sign-in responds without cold-start stalls
   useEffect(() => {
-    fetch(`${BACKEND_ORIGIN}/health`, { method: "GET" }).catch(() => {});
+    fetch(`${BACKEND_ORIGIN}/health`, { method: "GET", cache: "no-store" }).catch(() => {});
   }, []);
 
   async function signInWithCredentials(loginEmail: string, loginPassword: string) {
     setError("");
-    try {
-      const res = await apiRequest<{
+    const performLogin = () =>
+      apiRequest<{
         token: string;
         user?: WorkspaceUser;
         tenant?: TenantInfo;
@@ -39,6 +39,19 @@ export default function LoginPage() {
         body: { email: loginEmail, password: loginPassword },
         timeoutMs: 30000,
       });
+    try {
+      let res;
+      try {
+        res = await performLogin();
+      } catch (firstErr: any) {
+        const transient =
+          firstErr?.status === 408 ||
+          firstErr?.status === 502 ||
+          firstErr?.status === 503 ||
+          !firstErr?.status;
+        if (!transient) throw firstErr;
+        res = await performLogin();
+      }
       setStoredToken(res.token);
       if (res.user && res.tenant && Array.isArray(res.businesses)) {
         applyWorkspacePayload({

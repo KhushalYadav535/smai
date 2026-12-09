@@ -106,6 +106,7 @@ export default function BrandsPage() {
   const [editBizTarget, setEditBizTarget] = useState<any | null>(null);
   const [bizForm, setBizForm] = useState({ name: "", industry: "", geography: "", description: "" });
   const [newBrandOpen, setNewBrandOpen] = useState(false);
+  const [newBrandBusinessId, setNewBrandBusinessId] = useState("");
   const [editBrandTarget, setEditBrandTarget] = useState<any | null>(null);
   const [brandForm, setBrandForm] = useState({
     name: "",
@@ -211,6 +212,12 @@ export default function BrandsPage() {
   useEffect(() => {
     loadBrandWorkspace(false);
   }, [activeBrand?.id]);
+
+  useEffect(() => {
+    if (!banner) return;
+    const t = setTimeout(() => setBanner(""), 6500);
+    return () => clearTimeout(t);
+  }, [banner]);
 
   useEffect(() => {
     if (tab === "team" || tab === "org") {
@@ -347,7 +354,7 @@ export default function BrandsPage() {
   }
 
   async function togglePermission(field: keyof ResearchPermission, value: boolean) {
-    if (!activeBrand || savingPermField === field) return;
+    if (!activeBrand) return;
     const prevPerms = permissions;
     setSavingPermField(String(field));
     setError("");
@@ -368,7 +375,7 @@ export default function BrandsPage() {
       setPermissions(prevPerms);
       setError(err?.message || "Could not update permissions.");
     } finally {
-      setSavingPermField(null);
+      setSavingPermField((curr) => (curr === String(field) ? null : curr));
     }
   }
 
@@ -646,10 +653,11 @@ export default function BrandsPage() {
 
   async function createBrand(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBusiness) return;
+    const targetBusinessId = newBrandBusinessId || activeBusiness?.id || businesses[0]?.id;
+    if (!targetBusinessId) return;
     try {
       const res = await apiRequest<{ brand: { id: string; businessId: string } }>(
-        `/businesses/${activeBusiness.id}/brands`,
+        `/businesses/${targetBusinessId}/brands`,
         { method: "POST", body: brandForm }
       );
       setNewBrandOpen(false);
@@ -761,7 +769,10 @@ export default function BrandsPage() {
             <Plus className="h-3.5 w-3.5" /> New Business
           </button>
           <button
-            onClick={() => setNewBrandOpen(true)}
+            onClick={() => {
+              setNewBrandBusinessId(activeBusiness?.id || businesses[0]?.id || "");
+              setNewBrandOpen(true);
+            }}
             className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" /> New Brand
@@ -1029,26 +1040,34 @@ export default function BrandsPage() {
             {permissions && (
               <div className="space-y-2.5 text-xs">
                 {[
-                  ["generalWeb", "General Web Research"],
-                  ["marketIndustry", "Market & Industry Research"],
-                  ["competitorResearch", "Competitor Research"],
-                  ["audienceTrends", "Audience & Trend Research"],
-                  ["specifiedWebsitesOnly", "Restrict to Specified Websites Only"],
-                  ["connectedSocialData", "Use Connected Social Account Data"],
-                ].map(([field, label]) => (
+                  ["generalWeb", "General Web Research", "Allow broad web searches when answering strategy and market queries."],
+                  ["marketIndustry", "Market & Industry Research", "Allow market sizing, industry trends, and category benchmarks."],
+                  ["competitorResearch", "Competitor Research", "Allow competitor positioning and landscape analysis jobs."],
+                  ["audienceTrends", "Audience & Trend Research", "Allow audience behavior, pain point, and social trend discovery."],
+                  ["specifiedWebsitesOnly", "Restrict to Specified Websites Only", "Limit agent web lookups exclusively to the Allowed Domains listed below."],
+                  ["connectedSocialData", "Use Connected Social Account Data", "Allow referencing metrics/handles from connected social accounts."],
+                ].map(([field, label, hint]) => (
                   <label
                     key={field}
-                    className="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                    className="flex items-start justify-between gap-3 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer"
                   >
-                    <span className="font-semibold text-slate-800">{label}</span>
+                    <div>
+                      <div className="font-semibold text-slate-800 flex items-center gap-2">
+                        <span>{label}</span>
+                        {savingPermField === field && (
+                          <span className="text-[10px] font-medium text-indigo-600">Saving...</span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">{hint}</p>
+                    </div>
                     <input
                       type="checkbox"
+                      aria-label={label}
                       checked={Boolean((permissions as any)[field])}
-                      disabled={savingPermField === field}
                       onChange={(e) =>
                         togglePermission(field as keyof ResearchPermission, e.target.checked)
                       }
-                      className="h-4 w-4 accent-indigo-600"
+                      className="h-4 w-4 accent-indigo-600 mt-0.5 shrink-0 cursor-pointer"
                     />
                   </label>
                 ))}
@@ -1123,7 +1142,9 @@ export default function BrandsPage() {
 
             <div className="space-y-2.5">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Research Execution History & Findings ({researchJobs.length})
+                {loading
+                  ? "Research Execution History & Findings"
+                  : `Research Execution History & Findings (${researchJobs.length})`}
               </div>
               {researchJobs.length === 0 ? (
                 <div className="bg-white border border-slate-200 rounded-2xl p-6 text-xs text-slate-500 text-center">
@@ -1639,8 +1660,26 @@ export default function BrandsPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form onSubmit={createBrand} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
             <h3 className="text-base font-bold text-slate-900">
-              Create Brand under {activeBusiness?.name}
+              Create Brand
             </h3>
+            {businesses.length > 0 && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Parent Business
+                </label>
+                <select
+                  value={newBrandBusinessId || activeBusiness?.id || businesses[0]?.id || ""}
+                  onChange={(e) => setNewBrandBusinessId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+                >
+                  {businesses.map((biz) => (
+                    <option key={biz.id} value={biz.id}>
+                      {biz.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <input
               required
               placeholder="Brand Name"

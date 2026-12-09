@@ -163,8 +163,15 @@ export default function PerformancePage() {
   }, [activeBrand?.id]);
 
   useEffect(() => {
+    setBanner("");
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (!banner) return;
+    const t = setTimeout(() => setBanner(""), 6500);
+    return () => clearTimeout(t);
+  }, [banner]);
 
   async function handleImportMetrics(e: React.FormEvent) {
     e.preventDefault();
@@ -362,7 +369,7 @@ export default function PerformancePage() {
           }`}
         >
           <BarChart3 className="h-3.5 w-3.5" />
-          Performance Analytics ({metrics.length})
+          {loading ? "Performance Analytics" : `Performance Analytics (${metrics.length})`}
         </button>
         <button
           onClick={() => setTab("simulation")}
@@ -373,7 +380,7 @@ export default function PerformancePage() {
           }`}
         >
           <Calculator className="h-3.5 w-3.5" />
-          Advertising Cost Simulation ({simulations.length})
+          {loading ? "Advertising Cost Simulation" : `Advertising Cost Simulation (${simulations.length})`}
         </button>
       </div>
 

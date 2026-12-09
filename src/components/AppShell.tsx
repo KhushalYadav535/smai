@@ -73,7 +73,9 @@ export function AppShell({
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [brandMenuOpen, setBrandMenuOpen] = useState(false);
+  const [highlightedBrandIdx, setHighlightedBrandIdx] = useState(-1);
   const brandMenuRef = useRef<HTMLDivElement | null>(null);
+  const brandOptionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifLoading, setNotifLoading] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -250,6 +252,89 @@ export function AppShell({
     </div>
   );
 
+  const flatBrandOptions = businesses.flatMap((biz) =>
+    biz.brands.map((br) => ({ biz, br }))
+  );
+  const selectedBrandIdx = flatBrandOptions.findIndex(
+    (opt) => opt.br.id === activeBrand?.id
+  );
+  const activeOptionIdx =
+    highlightedBrandIdx >= 0 && highlightedBrandIdx < flatBrandOptions.length
+      ? highlightedBrandIdx
+      : selectedBrandIdx >= 0
+      ? selectedBrandIdx
+      : 0;
+  const activeHighlightedOption = flatBrandOptions[activeOptionIdx] || null;
+
+  useEffect(() => {
+    if (brandMenuOpen && highlightedBrandIdx >= 0) {
+      brandOptionRefs.current[highlightedBrandIdx]?.scrollIntoView({ block: "nearest" });
+    }
+  }, [brandMenuOpen, highlightedBrandIdx]);
+
+  function commitBrandOption(idx: number) {
+    const opt = flatBrandOptions[idx];
+    if (!opt) return;
+    selectBrand(opt.biz.id, opt.br.id);
+    setBrandMenuOpen(false);
+    setHighlightedBrandIdx(idx);
+  }
+
+  function handleBrandSwitcherKeyDown(e: React.KeyboardEvent) {
+    const total = flatBrandOptions.length;
+    if (total === 0) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      const baseIdx = brandMenuOpen ? activeOptionIdx : selectedBrandIdx >= 0 ? selectedBrandIdx : -1;
+      const nextIdx = (baseIdx + 1) % total;
+      setHighlightedBrandIdx(nextIdx);
+      if (!brandMenuOpen) setBrandMenuOpen(true);
+      return;
+    }
+
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      const baseIdx = brandMenuOpen ? activeOptionIdx : selectedBrandIdx >= 0 ? selectedBrandIdx : 0;
+      const nextIdx = (baseIdx - 1 + total) % total;
+      setHighlightedBrandIdx(nextIdx);
+      if (!brandMenuOpen) setBrandMenuOpen(true);
+      return;
+    }
+
+    if (e.key === "Home") {
+      e.preventDefault();
+      setHighlightedBrandIdx(0);
+      if (!brandMenuOpen) setBrandMenuOpen(true);
+      return;
+    }
+
+    if (e.key === "End") {
+      e.preventDefault();
+      setHighlightedBrandIdx(total - 1);
+      if (!brandMenuOpen) setBrandMenuOpen(true);
+      return;
+    }
+
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (!brandMenuOpen) {
+        setHighlightedBrandIdx(selectedBrandIdx >= 0 ? selectedBrandIdx : 0);
+        setBrandMenuOpen(true);
+      } else {
+        commitBrandOption(activeOptionIdx);
+      }
+      return;
+    }
+
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setBrandMenuOpen(false);
+    } else if (e.key === "Tab") {
+      setBrandMenuOpen(false);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex">
       {/* Desktop Sidebar */}
@@ -285,7 +370,21 @@ export function AppShell({
                 aria-expanded={brandMenuOpen}
                 aria-haspopup="listbox"
                 aria-controls="brand-switcher-listbox"
-                onClick={() => setBrandMenuOpen((open) => !open)}
+                aria-activedescendant={
+                  brandMenuOpen && activeHighlightedOption
+                    ? `brand-option-${activeHighlightedOption.br.id}`
+                    : undefined
+                }
+                onClick={() => {
+                  setBrandMenuOpen((open) => {
+                    const next = !open;
+                    if (next) {
+                      setHighlightedBrandIdx(selectedBrandIdx >= 0 ? selectedBrandIdx : 0);
+                    }
+                    return next;
+                  });
+                }}
+                onKeyDown={handleBrandSwitcherKeyDown}
                 className="flex items-center justify-between gap-2 min-w-[220px] max-w-[340px] bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg px-3 py-1.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 cursor-pointer"
               >
                 <span className="truncate">
@@ -301,6 +400,7 @@ export function AppShell({
                   id="brand-switcher-listbox"
                   role="listbox"
                   aria-label="Workspace brands"
+                  onKeyDown={handleBrandSwitcherKeyDown}
                   className="absolute left-0 mt-1.5 w-72 max-h-80 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg z-50 py-1.5"
                 >
                   {businesses.map((biz) => (
@@ -309,19 +409,31 @@ export function AppShell({
                         {biz.name}
                       </div>
                       {biz.brands.map((br) => {
+                        const flatIdx = flatBrandOptions.findIndex((o) => o.br.id === br.id);
                         const isSelected = activeBrand?.id === br.id;
+                        const isHighlighted = flatIdx === activeOptionIdx;
                         return (
                           <button
                             key={br.id}
+                            id={`brand-option-${br.id}`}
+                            ref={(el) => {
+                              if (flatIdx >= 0) brandOptionRefs.current[flatIdx] = el;
+                            }}
                             type="button"
                             role="option"
                             aria-selected={isSelected}
+                            onMouseEnter={() => {
+                              if (flatIdx >= 0) setHighlightedBrandIdx(flatIdx);
+                            }}
                             onClick={() => {
                               selectBrand(biz.id, br.id);
+                              setHighlightedBrandIdx(flatIdx);
                               setBrandMenuOpen(false);
                             }}
                             className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                              isSelected
+                              isHighlighted
+                                ? "bg-indigo-100 text-indigo-900 font-semibold"
+                                : isSelected
                                 ? "bg-indigo-50 text-indigo-700 font-semibold"
                                 : "text-slate-700 hover:bg-slate-50"
                             }`}

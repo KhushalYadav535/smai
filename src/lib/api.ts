@@ -86,6 +86,7 @@ export async function apiRequest<T = any>(
   try {
     res = await fetch(`${API_BASE_URL}${path}`, {
       method: options.method || "GET",
+      cache: "no-store",
       headers,
       signal: controller.signal,
       body: options.isFormData

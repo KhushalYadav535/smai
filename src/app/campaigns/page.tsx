@@ -97,8 +97,15 @@ export default function CampaignsPage() {
 
   useEffect(() => {
     setSelectedId(null);
+    setBanner("");
     loadCampaigns(false);
   }, [activeBrand?.id, loadCampaigns]);
+
+  useEffect(() => {
+    if (!banner) return;
+    const t = setTimeout(() => setBanner(""), 6500);
+    return () => clearTimeout(t);
+  }, [banner]);
 
   const activeCampaign = campaigns.find((c) => c.id === selectedId) || null;
   const activeVersion =

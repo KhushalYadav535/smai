@@ -279,7 +279,12 @@ export default function ConversationPage() {
     }
   }
 
-  async function sendMessage(textToSend?: string, skipClarification = false, allowDuplicate = false) {
+  async function sendMessage(
+    textToSend?: string,
+    skipClarification = false,
+    allowDuplicate = false,
+    regenerateReplyOnly = false
+  ) {
     if (!activeBrand || sending || sendingRef.current) return;
     const message = (textToSend ?? inputText).trim();
     if (!message) return;
@@ -293,6 +298,7 @@ export default function ConversationPage() {
       let idempotencyKey: string;
       if (
         !allowDuplicate &&
+        !regenerateReplyOnly &&
         pendingSendKeyRef.current &&
         pendingSendKeyRef.current.convId === convId &&
         pendingSendKeyRef.current.text === message
@@ -313,7 +319,8 @@ export default function ConversationPage() {
           message,
           attachment_ids: attachmentIds,
           skip_clarification: skipClarification,
-          allow_duplicate: allowDuplicate,
+          allow_duplicate: allowDuplicate || regenerateReplyOnly,
+          regenerate_reply: regenerateReplyOnly,
         },
       });
 
@@ -637,10 +644,11 @@ export default function ConversationPage() {
                           ? workflows.find((w) => w.id === payload.workflowId)
                           : null;
                         const isFailedWf = linkedWf && ["FAILED", "BLOCKED"].includes(linkedWf.status);
-                        const isCompletedWorkflowCard =
-                          payload?.type === "WORKFLOW_LAUNCHED" ||
-                          (payload?.type === "RECOMMENDATION_CARD" && !isFailedWf);
-                        if (isCompletedWorkflowCard) return null;
+                        const hasLinkedWorkflow = Boolean(
+                          payload?.workflowId ||
+                            payload?.type === "WORKFLOW_LAUNCHED" ||
+                            payload?.type === "RECOMMENDATION_CARD"
+                        );
                         return (
                           <button
                             type="button"
@@ -648,11 +656,17 @@ export default function ConversationPage() {
                               if (isFailedWf && activeConvId) {
                                 retryWorkflowSafe(linkedWf.id, activeConvId);
                               } else {
-                                sendMessage(prevUserMsg.content, true, true);
+                                sendMessage(prevUserMsg.content, true, true, hasLinkedWorkflow);
                               }
                             }}
                             disabled={sending}
-                            title={isFailedWf ? "Retry failed workflow step" : "Retry generating response"}
+                            title={
+                              isFailedWf
+                                ? "Retry failed workflow step"
+                                : hasLinkedWorkflow
+                                ? "Generate an alternative summary reply without duplicating workflows"
+                                : "Retry generating response"
+                            }
                             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 bg-white text-slate-600 hover:text-indigo-700 hover:border-indigo-200 text-[10px] font-semibold disabled:opacity-50 cursor-pointer"
                           >
                             <RotateCcw className="h-2.5 w-2.5" /> Retry
