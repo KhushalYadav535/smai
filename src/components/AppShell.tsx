@@ -21,7 +21,27 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { apiRequest } from "@/lib/api";
+import { apiRequest, BACKEND_ORIGIN } from "@/lib/api";
+
+const UI_COMMIT =
+  (process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA || process.env.NEXT_PUBLIC_GIT_COMMIT || "local").slice(0, 7);
+
+let cachedApiCommit: string | null = null;
+let apiCommitPromise: Promise<string | null> | null = null;
+
+function loadApiCommit(): Promise<string | null> {
+  if (cachedApiCommit) return Promise.resolve(cachedApiCommit);
+  if (!apiCommitPromise) {
+    apiCommitPromise = fetch(`${BACKEND_ORIGIN}/health`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.commit) cachedApiCommit = String(d.commit).slice(0, 7);
+        return cachedApiCommit;
+      })
+      .catch(() => null);
+  }
+  return apiCommitPromise;
+}
 import { useWorkspace } from "@/lib/workspaceContext";
 
 const NAV_ITEMS = [
@@ -95,6 +115,17 @@ export function AppShell({
   const [notifLoading, setNotifLoading] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [markingRead, setMarkingRead] = useState(false);
+  const [apiCommit, setApiCommit] = useState<string | null>(cachedApiCommit);
+
+  useEffect(() => {
+    let active = true;
+    loadApiCommit().then((c) => {
+      if (active && c) setApiCommit(c);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!brandMenuOpen) return;
@@ -287,6 +318,13 @@ export function AppShell({
           >
             <LogOut className="h-4 w-4" />
           </button>
+        </div>
+        <div
+          className="px-1 text-[10px] text-slate-400 flex items-center justify-between"
+          title="Deployed UI and Backend API build commits"
+        >
+          <span>UI {UI_COMMIT}</span>
+          <span>API {apiCommit || "..."}</span>
         </div>
       </div>
     </div>

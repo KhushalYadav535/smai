@@ -155,7 +155,12 @@ export default function ActivitiesPage() {
 
   const loadAll = useCallback(async (manual = false, silent = false) => {
     const brandId = activeBrand?.id;
-    if (!brandId) return;
+    if (!brandId) {
+      if (manual) {
+        setError("Select or load an active brand before refreshing activities.");
+      }
+      return;
+    }
     const reqSeq = ++loadSeqRef.current;
     const isInitialForBrand = loadedBrandRef.current !== brandId;
     if (manual) {
@@ -445,7 +450,7 @@ export default function ActivitiesPage() {
           onClick={() => {
             loadAll(true);
           }}
-          disabled={refreshing}
+          disabled={refreshing || !activeBrand?.id}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 disabled:opacity-60 cursor-pointer"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />

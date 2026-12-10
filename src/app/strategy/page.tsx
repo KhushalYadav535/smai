@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   Compass,
   Edit3,
@@ -478,7 +479,7 @@ export default function StrategyPage() {
                 <form onSubmit={saveEdit} className="space-y-4">
                   <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
                     {["DRAFT", "CHANGES_REQUESTED"].includes(activeStrategy.status)
-                      ? "Updating current draft version."
+                      ? "Editing a DRAFT updates the current version in place without creating a new version; submit for approval when ready."
                       : "Editing an approved or active strategy will create a new DRAFT version requiring fresh human approval."}
                   </div>
                   <div>
@@ -680,15 +681,26 @@ export default function StrategyPage() {
                     <div className="flex flex-wrap gap-2 pt-2">
                       {activeVersion.qualityChecks
                         .filter((qc) => qc.check !== "version_title")
-                        .map((qc, i) => (
-                          <span
-                            key={i}
-                            className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700"
-                          >
-                            <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                            {qc.detail}
-                          </span>
-                        ))}
+                        .map((qc, i) => {
+                          const isWarn = qc.status === "WARN";
+                          return (
+                            <span
+                              key={i}
+                              className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg border ${
+                                isWarn
+                                  ? "bg-amber-50 border-amber-200 text-amber-800"
+                                  : "bg-slate-50 border-slate-200 text-slate-700"
+                              }`}
+                            >
+                              {isWarn ? (
+                                <AlertTriangle className="h-3 w-3 text-amber-600" />
+                              ) : (
+                                <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                              )}
+                              {qc.detail}
+                            </span>
+                          );
+                        })}
                     </div>
                   )}
                 </div>

@@ -52,18 +52,45 @@ function wrapSvgLines(text: string, maxChars: number, maxLines: number): string[
   if (words.length === 0) return [];
   const lines: string[] = [];
   let current = "";
+  let overflow = false;
   for (const word of words) {
+    const safeWord = word.length > maxChars ? word.slice(0, maxChars) : word;
     if (!current) {
-      current = word.length > maxChars ? word.slice(0, maxChars) : word;
-    } else if (`${current} ${word}`.length <= maxChars) {
-      current = `${current} ${word}`;
+      current = safeWord;
+    } else if (`${current} ${safeWord}`.length <= maxChars) {
+      current = `${current} ${safeWord}`;
     } else {
       lines.push(current);
-      if (lines.length >= maxLines) break;
-      current = word.length > maxChars ? word.slice(0, maxChars) : word;
+      if (lines.length >= maxLines) {
+        overflow = true;
+        current = "";
+        break;
+      }
+      current = safeWord;
     }
   }
-  if (lines.length < maxLines && current) lines.push(current);
+  if (current) {
+    if (lines.length < maxLines) {
+      lines.push(current);
+    } else {
+      overflow = true;
+    }
+  }
+  if (overflow && lines.length > 0) {
+    const lastIdx = lines.length - 1;
+    let last = lines[lastIdx];
+    if (last.length + 3 > maxChars) {
+      const trimmedWords = last.split(" ");
+      while (trimmedWords.length > 1 && trimmedWords.join(" ").length + 3 > maxChars) {
+        trimmedWords.pop();
+      }
+      last = trimmedWords.join(" ");
+      if (last.length + 3 > maxChars) {
+        last = last.slice(0, Math.max(1, maxChars - 3));
+      }
+    }
+    lines[lastIdx] = `${last}...`;
+  }
   return lines.slice(0, maxLines);
 }
 
@@ -156,7 +183,7 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
             {ctaLabel}
           </text>
           <text x="388" y="270" fontFamily="Inter, Arial, sans-serif" fontSize="10" fill="#94A3B8" textAnchor="end">
-            AI SVG Concept
+            AI Concept Card • Template Preview
           </text>
         </svg>
       </div>
@@ -793,7 +820,14 @@ export default function ContentStudioPage() {
                       <span className="font-semibold text-slate-900 truncate">
                         {asset.originalFilename}
                       </span>
-                      <StatusBadge status={asset.source} />
+                      <div className="flex items-center gap-1 shrink-0">
+                        {asset.mimeType === "image/svg+xml" && (
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-semibold">
+                            Template Card
+                          </span>
+                        )}
+                        <StatusBadge status={asset.source} />
+                      </div>
                     </div>
                     {asset.aiMetadata?.captionSuggestion && (
                       <div className="mt-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200">
@@ -1126,7 +1160,7 @@ export default function ContentStudioPage() {
                   )}
                   <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
                     {["DRAFT", "CHANGES_REQUESTED"].includes(activeItem.status)
-                      ? "Editing draft copy."
+                      ? "Editing a DRAFT updates the current version in place without creating a new version; submit for approval when ready."
                       : "Editing approved/ready content automatically creates a new DRAFT version requiring re-approval."}
                   </div>
                   <textarea
@@ -1226,9 +1260,11 @@ export default function ContentStudioPage() {
                           className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50"
                         >
                           <AssetThumbnail asset={asset} heightClass="h-40" />
-                          <div className="px-3 py-2 text-[11px] text-slate-600 flex justify-between">
+                          <div className="px-3 py-2 text-[11px] text-slate-600 flex justify-between items-center gap-2">
                             <span className="truncate">{asset.originalFilename}</span>
-                            <span>{asset.source}</span>
+                            <span className="shrink-0">
+                              {asset.mimeType === "image/svg+xml" ? "TEMPLATE CARD" : asset.source}
+                            </span>
                           </div>
                         </div>
                       ))}
