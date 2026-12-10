@@ -63,6 +63,17 @@ export default function StrategyPage() {
   const [aiObjective, setAiObjective] = useState("");
   const [createNewVersionOnSelected, setCreateNewVersionOnSelected] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [savingVersion, setSavingVersion] = useState(false);
+  const [submittingApproval, setSubmittingApproval] = useState(false);
+  const [activating, setActivating] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
+  const generatingRef = useRef(false);
+  const savingVersionRef = useRef(false);
+  const submittingApprovalRef = useRef(false);
+  const activatingRef = useRef(false);
+  const deletingRef = useRef(false);
+  const submittingFeedbackRef = useRef(false);
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({
     title: "",
@@ -87,6 +98,7 @@ export default function StrategyPage() {
       const res = await apiRequest<{ strategies: StrategyRecord[] }>(
         `/brands/${brandId}/strategies`
       );
+      setError("");
       setStrategies(res.strategies || []);
       if (res.strategies.length > 0) {
         const currentSelected = selectedIdRef.current;
@@ -128,7 +140,8 @@ export default function StrategyPage() {
 
   async function handleGenerateAi(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand) return;
+    if (!activeBrand || generatingRef.current) return;
+    generatingRef.current = true;
     const brandIdAtLaunch = activeBrand.id;
     const targetStrategyId = activeStrategy && createNewVersionOnSelected ? activeStrategy.id : null;
     const prevCount = strategies.length;
@@ -179,6 +192,7 @@ export default function StrategyPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to launch strategy generation.");
     } finally {
+      generatingRef.current = false;
       setGenerating(false);
     }
   }
@@ -199,8 +213,11 @@ export default function StrategyPage() {
 
   async function saveEdit(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeStrategy) return;
+    if (!activeStrategy || savingVersionRef.current) return;
+    savingVersionRef.current = true;
+    setSavingVersion(true);
     setError("");
+    setBanner("");
     try {
       const res = await apiRequest<{ strategy: StrategyRecord }>(`/strategies/${activeStrategy.id}`, {
         method: "PATCH",
@@ -227,18 +244,25 @@ export default function StrategyPage() {
       setEditing(false);
       setStrategies((prev) => prev.map((s) => (s.id === res.strategy.id ? res.strategy : s)));
       setSelectedVersionNum(res.strategy.currentVersion);
+      setError("");
       setBanner(
         `Saved strategy v${res.strategy.currentVersion} as DRAFT. Submit for approval when ready.`
       );
       loadStrategies(true);
     } catch (err: any) {
       setError(err?.message || "Failed to update strategy.");
+    } finally {
+      savingVersionRef.current = false;
+      setSavingVersion(false);
     }
   }
 
   async function activateStrategy() {
-    if (!activeStrategy) return;
+    if (!activeStrategy || activatingRef.current) return;
+    activatingRef.current = true;
+    setActivating(true);
     setError("");
+    setBanner("");
     try {
       await apiRequest(`/strategies/${activeStrategy.id}/activate`, { method: "POST" });
       setBanner(`${activeStrategy.title} is now the ACTIVE strategy for ${activeBrand?.name}.`);
@@ -246,11 +270,18 @@ export default function StrategyPage() {
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to activate strategy.");
+    } finally {
+      activatingRef.current = false;
+      setActivating(false);
     }
   }
 
   async function deleteStrategy(strategyId: string) {
+    if (deletingRef.current) return;
+    deletingRef.current = true;
+    setDeletingId(strategyId);
     setError("");
+    setBanner("");
     try {
       const wasInReview = strategies.find((s) => s.id === strategyId)?.status === "IN_REVIEW";
       await apiRequest(`/strategies/${strategyId}`, { method: "DELETE" });
@@ -265,12 +296,18 @@ export default function StrategyPage() {
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to delete strategy.");
+    } finally {
+      deletingRef.current = false;
+      setDeletingId(null);
     }
   }
 
   async function submitForApproval() {
-    if (!activeStrategy || !activeBrand) return;
+    if (!activeStrategy || !activeBrand || submittingApprovalRef.current) return;
+    submittingApprovalRef.current = true;
+    setSubmittingApproval(true);
     setError("");
+    setBanner("");
     try {
       await apiRequest(`/strategies/${activeStrategy.id}/submit`, { method: "POST" });
       setStrategies((prev) =>
@@ -282,12 +319,18 @@ export default function StrategyPage() {
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to submit strategy.");
+    } finally {
+      submittingApprovalRef.current = false;
+      setSubmittingApproval(false);
     }
   }
 
   async function submitFeedback(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand || !activeStrategy) return;
+    if (!activeBrand || !activeStrategy || submittingFeedbackRef.current) return;
+    submittingFeedbackRef.current = true;
+    setSubmittingFeedback(true);
+    setError("");
     try {
       await apiRequest("/feedback", {
         method: "POST",
@@ -307,6 +350,9 @@ export default function StrategyPage() {
       setBanner("Feedback recorded for the Agency Learning Engine.");
     } catch (err: any) {
       setError(err?.message || "Failed to record feedback.");
+    } finally {
+      submittingFeedbackRef.current = false;
+      setSubmittingFeedback(false);
     }
   }
 
@@ -444,19 +490,21 @@ export default function StrategyPage() {
                   {activeStrategy.status === "APPROVED" && (
                     <button
                       onClick={activateStrategy}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                      disabled={activating}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Set as Active Strategy
+                      {activating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                      {activating ? "Activating..." : "Set as Active Strategy"}
                     </button>
                   )}
                   {["DRAFT", "CHANGES_REQUESTED"].includes(activeStrategy.status) && (
                     <button
                       onClick={submitForApproval}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
+                      disabled={submittingApproval}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                     >
-                      <Send className="h-3.5 w-3.5" />
-                      Submit for Approval
+                      {submittingApproval ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                      {submittingApproval ? "Submitting..." : "Submit for Approval"}
                     </button>
                   )}
                   <button
@@ -468,9 +516,11 @@ export default function StrategyPage() {
                   </button>
                   <button
                     onClick={() => deleteStrategy(activeStrategy.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-50 cursor-pointer"
+                    disabled={deletingId === activeStrategy.id}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
                   >
-                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                    {deletingId === activeStrategy.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                    {deletingId === activeStrategy.id ? "Deleting..." : "Delete"}
                   </button>
                 </div>
               </div>
@@ -568,14 +618,17 @@ export default function StrategyPage() {
                   <div className="flex gap-2">
                     <button
                       type="submit"
-                      className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                      disabled={savingVersion}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                     >
-                      Save Version
+                      {savingVersion && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      {savingVersion ? "Saving..." : "Save Version"}
                     </button>
                     <button
                       type="button"
+                      disabled={savingVersion}
                       onClick={() => setEditing(false)}
-                      className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+                      className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 disabled:opacity-50 cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -803,16 +856,19 @@ export default function StrategyPage() {
             <div className="flex justify-end gap-2">
               <button
                 type="button"
+                disabled={submittingFeedback}
                 onClick={() => setFeedbackOpen(false)}
-                className="px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+                className="px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 disabled:opacity-50 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                disabled={submittingFeedback}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
               >
-                Submit Feedback
+                {submittingFeedback && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {submittingFeedback ? "Submitting..." : "Submit Feedback"}
               </button>
             </div>
           </form>

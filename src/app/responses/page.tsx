@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
   Copy,
@@ -44,6 +44,9 @@ export default function ResponsesPage() {
   const [redraftingId, setRedraftingId] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+  const redraftingRef = useRef(false);
+  const savingRef = useRef(false);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
 
@@ -84,7 +87,8 @@ export default function ResponsesPage() {
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand) return;
+    if (!activeBrand || submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setError("");
     setBanner("");
@@ -107,12 +111,14 @@ export default function ResponsesPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to classify and draft reply.");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
 
   async function regenerateDraft(id: string) {
-    if (redraftingId) return;
+    if (redraftingRef.current) return;
+    redraftingRef.current = true;
     setRedraftingId(id);
     setError("");
     setBanner("");
@@ -125,26 +131,36 @@ export default function ResponsesPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to regenerate draft.");
     } finally {
+      redraftingRef.current = false;
       setRedraftingId(null);
     }
   }
 
-  async function saveReview(id: string, status = "REVIEWED") {
-    if (savingId) return;
+  async function saveReview(id: string, status = "REVIEWED", draftOverride?: string) {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSavingId(id);
     setError("");
     setBanner("");
     try {
       const res = await apiRequest<{ interaction: Interaction }>(`/interactions/${id}`, {
         method: "PATCH",
-        body: { draftReply: replyDraft, status },
+        body: {
+          ...(draftOverride !== undefined ? { draftReply: draftOverride } : {}),
+          status,
+        },
       });
       setInteractions((prev) => prev.map((it) => (it.id === id ? res.interaction : it)));
       setEditingId(null);
-      setBanner(`Marked reply as ${status}.`);
+      setBanner(
+        status === "EXPORTED"
+          ? "Approved reply for manual export (ready to copy and publish manually)."
+          : `Marked reply as ${status}.`
+      );
     } catch (err: any) {
       setError(err?.message || "Failed to save reviewed reply.");
     } finally {
+      savingRef.current = false;
       setSavingId(null);
     }
   }
@@ -327,14 +343,16 @@ export default function ResponsesPage() {
                       />
                       <div className="flex gap-2">
                         <button
-                          onClick={() => saveReview(item.id, "REVIEWED")}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                          onClick={() => saveReview(item.id, "REVIEWED", replyDraft)}
+                          disabled={savingId === item.id}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                         >
-                          Save & Mark Reviewed
+                          {savingId === item.id ? "Saving..." : "Save & Mark Reviewed"}
                         </button>
                         <button
                           onClick={() => setEditingId(null)}
-                          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 cursor-pointer"
+                          disabled={savingId === item.id}
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 disabled:opacity-50 cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -350,7 +368,7 @@ export default function ResponsesPage() {
                           <strong>Uncertainty / Review Note:</strong> {item.uncertaintyNotes}
                         </div>
                       )}
-                      <div className="flex gap-2 pt-1">
+                      <div className="flex flex-wrap gap-2 pt-1">
                         <button
                           onClick={() => {
                             setEditingId(item.id);
@@ -360,18 +378,14 @@ export default function ResponsesPage() {
                         >
                           Edit & Review
                         </button>
-                        {item.status !== "REVIEWED" && (
+                        {!["EXPORTED", "ARCHIVED"].includes(item.status) && (
                           <button
-                            onClick={() => {
-                              setReplyDraft(item.draftReply || "");
-                              apiRequest(`/interactions/${item.id}`, {
-                                method: "PATCH",
-                                body: { status: "REVIEWED" },
-                              }).then(loadInteractions);
-                            }}
-                            className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                            onClick={() => saveReview(item.id, "EXPORTED")}
+                            disabled={savingId === item.id}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                           >
-                            Approve for Manual Export
+                            {savingId === item.id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                            {savingId === item.id ? "Approving..." : "Approve for Manual Export"}
                           </button>
                         )}
                       </div>
@@ -471,14 +485,6 @@ export default function ResponsesPage() {
         </div>
       )}
 
-      {banner && (
-        <div
-          role="status"
-          className="fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-lg"
-        >
-          {banner}
-        </div>
-      )}
     </AppShell>
   );
 }

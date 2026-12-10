@@ -133,7 +133,25 @@ export default function BrandsPage() {
   const [savingDomains, setSavingDomains] = useState(false);
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [savingFact, setSavingFact] = useState(false);
+  const [savingFactEdit, setSavingFactEdit] = useState(false);
   const [invitingMember, setInvitingMember] = useState(false);
+  const [creatingBusiness, setCreatingBusiness] = useState(false);
+  const [creatingBrand, setCreatingBrand] = useState(false);
+  const [savingBizEdit, setSavingBizEdit] = useState(false);
+  const [savingBrandEdit, setSavingBrandEdit] = useState(false);
+  const [confirmingDocId, setConfirmingDocId] = useState<string | null>(null);
+  const [attachingSocial, setAttachingSocial] = useState(false);
+  const savingFactRef = useRef(false);
+  const savingFactEditRef = useRef(false);
+  const creatingBusinessRef = useRef(false);
+  const creatingBrandRef = useRef(false);
+  const savingBizEditRef = useRef(false);
+  const savingBrandEditRef = useRef(false);
+  const confirmingDocRef = useRef<string | null>(null);
+  const attachingSocialRef = useRef(false);
+  const uploadingDocRef = useRef(false);
+  const invitingMemberRef = useRef(false);
+  const savingPolicyRef = useRef(false);
   const [updatingMemberId, setUpdatingMemberId] = useState<string | null>(null);
   const [savingPermField, setSavingPermField] = useState<string | null>(null);
   const [banner, setBanner] = useState("");
@@ -240,9 +258,11 @@ export default function BrandsPage() {
 
   async function saveFact(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand || !activeBusiness || savingFact) return;
+    if (!activeBrand || !activeBusiness || savingFactRef.current) return;
+    savingFactRef.current = true;
     setSavingFact(true);
     setError("");
+    setBanner("");
     try {
       const res = await apiRequest<{ fact?: BrainFact; conflictDetected: boolean }>("/brain/facts", {
         method: "POST",
@@ -271,6 +291,7 @@ export default function BrandsPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to save fact.");
     } finally {
+      savingFactRef.current = false;
       setSavingFact(false);
     }
   }
@@ -293,8 +314,11 @@ export default function BrandsPage() {
 
   async function saveFactEdit(e: React.FormEvent) {
     e.preventDefault();
-    if (!editingFact) return;
+    if (!editingFact || savingFactEditRef.current) return;
+    savingFactEditRef.current = true;
+    setSavingFactEdit(true);
     setError("");
+    setBanner("");
     try {
       await apiRequest(`/brain/facts/${editingFact.id}`, {
         method: "PATCH",
@@ -305,6 +329,9 @@ export default function BrandsPage() {
       await loadBrandWorkspace(true);
     } catch (err: any) {
       setError(err?.message || "Failed to update fact.");
+    } finally {
+      savingFactEditRef.current = false;
+      setSavingFactEdit(false);
     }
   }
 
@@ -348,7 +375,8 @@ export default function BrandsPage() {
 
   async function handleUrlIngest(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand || !activeBusiness || !urlInput) return;
+    if (!activeBrand || !activeBusiness || !urlInput || uploadingDocRef.current) return;
+    uploadingDocRef.current = true;
     setUploadingDoc(true);
     setError("");
     setBanner("");
@@ -370,20 +398,32 @@ export default function BrandsPage() {
     } catch (err: any) {
       setError(err?.message || "URL ingestion failed.");
     } finally {
+      uploadingDocRef.current = false;
       setUploadingDoc(false);
     }
   }
 
   async function confirmDocFacts(doc: KnowledgeDocument) {
+    if (confirmingDocRef.current) return;
+    confirmingDocRef.current = doc.id;
+    setConfirmingDocId(doc.id);
+    setError("");
+    setBanner("");
     try {
       await apiRequest(`/knowledge/documents/${doc.id}/confirm-extraction`, {
         method: "POST",
         body: { approvedFacts: doc.proposedFacts || [] },
       });
+      setDocuments((prev) =>
+        prev.map((d) => (d.id === doc.id ? { ...d, extractionStatus: "CONFIRMED" } : d))
+      );
       setBanner(`Confirmed facts from "${doc.title}" into Brand Brain.`);
       await loadBrandWorkspace(true);
     } catch (err: any) {
       setError(err?.message || "Confirmation failed.");
+    } finally {
+      confirmingDocRef.current = null;
+      setConfirmingDocId(null);
     }
   }
 
@@ -490,7 +530,11 @@ export default function BrandsPage() {
 
   async function saveBusinessEdit(e: React.FormEvent) {
     e.preventDefault();
-    if (!editBizTarget) return;
+    if (!editBizTarget || savingBizEditRef.current) return;
+    savingBizEditRef.current = true;
+    setSavingBizEdit(true);
+    setError("");
+    setBanner("");
     try {
       await apiRequest(`/businesses/${editBizTarget.id}`, {
         method: "PATCH",
@@ -512,12 +556,19 @@ export default function BrandsPage() {
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to update business.");
+    } finally {
+      savingBizEditRef.current = false;
+      setSavingBizEdit(false);
     }
   }
 
   async function saveBrandEdit(e: React.FormEvent) {
     e.preventDefault();
-    if (!editBrandTarget) return;
+    if (!editBrandTarget || savingBrandEditRef.current) return;
+    savingBrandEditRef.current = true;
+    setSavingBrandEdit(true);
+    setError("");
+    setBanner("");
     try {
       await apiRequest(`/brands/${editBrandTarget.id}`, {
         method: "PATCH",
@@ -541,12 +592,19 @@ export default function BrandsPage() {
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to update brand.");
+    } finally {
+      savingBrandEditRef.current = false;
+      setSavingBrandEdit(false);
     }
   }
 
   async function connectSocialAccount(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand) return;
+    if (!activeBrand || attachingSocialRef.current) return;
+    attachingSocialRef.current = true;
+    setAttachingSocial(true);
+    setError("");
+    setBanner("");
     try {
       await apiRequest(`/brands/${activeBrand.id}/social-accounts`, {
         method: "POST",
@@ -557,6 +615,9 @@ export default function BrandsPage() {
       await loadBrandWorkspace(true);
     } catch (err: any) {
       setError(err?.message || "Failed to connect social handle.");
+    } finally {
+      attachingSocialRef.current = false;
+      setAttachingSocial(false);
     }
   }
 
@@ -583,9 +644,11 @@ export default function BrandsPage() {
 
   async function inviteTeamMember(e: React.FormEvent) {
     e.preventDefault();
-    if (invitingMember) return;
+    if (invitingMemberRef.current) return;
+    invitingMemberRef.current = true;
     setInvitingMember(true);
     setError("");
+    setBanner("");
     try {
       const res = await apiRequest<{ member?: any }>("/team/members", {
         method: "POST",
@@ -600,6 +663,7 @@ export default function BrandsPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to add team member.");
     } finally {
+      invitingMemberRef.current = false;
       setInvitingMember(false);
     }
   }
@@ -675,9 +739,11 @@ export default function BrandsPage() {
 
   async function saveGovernancePreferences(e: React.FormEvent) {
     e.preventDefault();
-    if (savingPolicy) return;
+    if (savingPolicyRef.current) return;
+    savingPolicyRef.current = true;
     setSavingPolicy(true);
     setError("");
+    setBanner("");
     const nextCadence = cadenceInput;
     const nextRetention = Number(retentionDaysInput || 365);
     try {
@@ -711,6 +777,7 @@ export default function BrandsPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to update governance preferences.");
     } finally {
+      savingPolicyRef.current = false;
       setSavingPolicy(false);
     }
   }
@@ -727,6 +794,11 @@ export default function BrandsPage() {
 
   async function createBusiness(e: React.FormEvent) {
     e.preventDefault();
+    if (creatingBusinessRef.current) return;
+    creatingBusinessRef.current = true;
+    setCreatingBusiness(true);
+    setError("");
+    setBanner("");
     try {
       await apiRequest("/businesses", { method: "POST", body: bizForm });
       setNewBizOpen(false);
@@ -735,13 +807,21 @@ export default function BrandsPage() {
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to create business.");
+    } finally {
+      creatingBusinessRef.current = false;
+      setCreatingBusiness(false);
     }
   }
 
   async function createBrand(e: React.FormEvent) {
     e.preventDefault();
+    if (creatingBrandRef.current) return;
     const targetBusinessId = newBrandBusinessId || activeBusiness?.id || businesses[0]?.id;
     if (!targetBusinessId) return;
+    creatingBrandRef.current = true;
+    setCreatingBrand(true);
+    setError("");
+    setBanner("");
     try {
       const res = await apiRequest<{ brand: { id: string; businessId: string } }>(
         `/businesses/${targetBusinessId}/brands`,
@@ -754,6 +834,9 @@ export default function BrandsPage() {
       selectBrand(res.brand.businessId, res.brand.id);
     } catch (err: any) {
       setError(err?.message || "Failed to create brand.");
+    } finally {
+      creatingBrandRef.current = false;
+      setCreatingBrand(false);
     }
   }
 
@@ -1103,10 +1186,17 @@ export default function BrandsPage() {
                     </div>
                     {doc.extractionStatus !== "CONFIRMED" && (
                       <button
+                        type="button"
+                        disabled={confirmingDocId === doc.id}
                         onClick={() => confirmDocFacts(doc)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Confirm Extracted Facts into Brain
+                        {confirmingDocId === doc.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        )}
+                        {confirmingDocId === doc.id ? "Confirming..." : "Confirm Extracted Facts into Brain"}
                       </button>
                     )}
                   </div>
@@ -1420,9 +1510,10 @@ export default function BrandsPage() {
               />
               <button
                 type="submit"
-                className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer"
+                disabled={attachingSocial}
+                className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold disabled:opacity-50 cursor-pointer"
               >
-                Attach Social Profile
+                {attachingSocial ? "Attaching..." : "Attach Social Profile"}
               </button>
             </form>
 
@@ -1745,11 +1836,21 @@ export default function BrandsPage() {
               className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
             />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setNewBizOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold">
+              <button
+                type="button"
+                disabled={creatingBusiness}
+                onClick={() => setNewBizOpen(false)}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold disabled:opacity-50"
+              >
                 Cancel
               </button>
-              <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">
-                Create Business
+              <button
+                type="submit"
+                disabled={creatingBusiness}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {creatingBusiness && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {creatingBusiness ? "Creating..." : "Create Business"}
               </button>
             </div>
           </form>
@@ -1816,11 +1917,21 @@ export default function BrandsPage() {
               Allow sharing parent business-level facts (brand facts remain strictly isolated)
             </label>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setNewBrandOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold">
+              <button
+                type="button"
+                disabled={creatingBrand}
+                onClick={() => setNewBrandOpen(false)}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold disabled:opacity-50"
+              >
                 Cancel
               </button>
-              <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">
-                Create Brand
+              <button
+                type="submit"
+                disabled={creatingBrand}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {creatingBrand && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {creatingBrand ? "Creating..." : "Create Brand"}
               </button>
             </div>
           </form>
@@ -1846,11 +1957,21 @@ export default function BrandsPage() {
               className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
             />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setEditingFact(null)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold">
+              <button
+                type="button"
+                disabled={savingFactEdit}
+                onClick={() => setEditingFact(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold disabled:opacity-50"
+              >
                 Cancel
               </button>
-              <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">
-                Save New Version
+              <button
+                type="submit"
+                disabled={savingFactEdit}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {savingFactEdit && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {savingFactEdit ? "Saving..." : "Save New Version"}
               </button>
             </div>
           </form>
@@ -1890,8 +2011,22 @@ export default function BrandsPage() {
             <input placeholder="Geography" value={editBizTarget.geography || ""} onChange={(e) => setEditBizTarget({ ...editBizTarget, geography: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
             <textarea rows={2} placeholder="Description" value={editBizTarget.description || ""} onChange={(e) => setEditBizTarget({ ...editBizTarget, description: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setEditBizTarget(null)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold">Cancel</button>
-              <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">Save Business</button>
+              <button
+                type="button"
+                disabled={savingBizEdit}
+                onClick={() => setEditBizTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingBizEdit}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {savingBizEdit && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {savingBizEdit ? "Saving..." : "Save Business"}
+              </button>
             </div>
           </form>
         </div>
@@ -1907,8 +2042,22 @@ export default function BrandsPage() {
             <input placeholder="Tone of Voice" value={editBrandTarget.toneOfVoice || ""} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, toneOfVoice: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
             <input placeholder="Positioning" value={editBrandTarget.positioning || ""} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, positioning: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setEditBrandTarget(null)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold">Cancel</button>
-              <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">Save Brand</button>
+              <button
+                type="button"
+                disabled={savingBrandEdit}
+                onClick={() => setEditBrandTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingBrandEdit}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {savingBrandEdit && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {savingBrandEdit ? "Saving..." : "Save Brand"}
+              </button>
             </div>
           </form>
         </div>
@@ -1948,14 +2097,6 @@ export default function BrandsPage() {
         </div>
       )}
 
-      {banner && (
-        <div
-          role="status"
-          className="fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-lg"
-        >
-          {banner}
-        </div>
-      )}
     </AppShell>
   );
 }

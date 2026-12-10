@@ -1022,14 +1022,6 @@ export default function ActivitiesPage() {
         </div>
       )}
 
-      {banner && (
-        <div
-          role="status"
-          className="fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-lg"
-        >
-          {banner}
-        </div>
-      )}
     </AppShell>
   );
 }

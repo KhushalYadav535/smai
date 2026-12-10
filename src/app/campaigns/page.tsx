@@ -70,6 +70,13 @@ export default function CampaignsPage() {
   });
   const [creating, setCreating] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [submittingApproval, setSubmittingApproval] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const creatingRef = useRef(false);
+  const deletingRef = useRef(false);
+  const updatingStatusRef = useRef(false);
+  const submittingApprovalRef = useRef(false);
+  const savingEditRef = useRef(false);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
 
@@ -116,7 +123,8 @@ export default function CampaignsPage() {
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand || creating) return;
+    if (!activeBrand || creatingRef.current) return;
+    creatingRef.current = true;
     const brandIdAtLaunch = activeBrand.id;
     const prevCount = campaigns.length;
     const isAi = form.generateWithAi;
@@ -174,12 +182,14 @@ export default function CampaignsPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to create campaign.");
     } finally {
+      creatingRef.current = false;
       setCreating(false);
     }
   }
 
   async function deleteCampaign(campaignId: string) {
-    if (deletingId) return;
+    if (deletingRef.current) return;
+    deletingRef.current = true;
     setDeletingId(campaignId);
     setError("");
     try {
@@ -196,12 +206,14 @@ export default function CampaignsPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to delete campaign.");
     } finally {
+      deletingRef.current = false;
       setDeletingId(null);
     }
   }
 
   async function handleStatusTransition(status: string) {
-    if (!activeCampaign || updatingStatusTo) return;
+    if (!activeCampaign || updatingStatusRef.current) return;
+    updatingStatusRef.current = true;
     setUpdatingStatusTo(status);
     setError("");
     setBanner("");
@@ -235,12 +247,17 @@ export default function CampaignsPage() {
       setCampaigns((prev) => prev.map((c) => (c.id === targetId ? { ...c, status: prevStatus } : c)));
       setError(err?.message || "Could not update campaign state.");
     } finally {
+      updatingStatusRef.current = false;
       setUpdatingStatusTo(null);
     }
   }
 
   async function submitApproval() {
-    if (!activeCampaign || !activeBrand) return;
+    if (!activeCampaign || !activeBrand || submittingApprovalRef.current) return;
+    submittingApprovalRef.current = true;
+    setSubmittingApproval(true);
+    setError("");
+    setBanner("");
     try {
       await apiRequest(`/campaigns/${activeCampaign.id}/submit`, { method: "POST" });
       setCampaigns((prev) =>
@@ -252,6 +269,9 @@ export default function CampaignsPage() {
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to submit campaign.");
+    } finally {
+      submittingApprovalRef.current = false;
+      setSubmittingApproval(false);
     }
   }
 
@@ -269,8 +289,11 @@ export default function CampaignsPage() {
 
   async function saveCampaignEdit(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeCampaign) return;
+    if (!activeCampaign || savingEditRef.current) return;
+    savingEditRef.current = true;
+    setSavingEdit(true);
     setError("");
+    setBanner("");
     try {
       const res = await apiRequest<{ campaign: CampaignRecord }>(`/campaigns/${activeCampaign.id}`, {
         method: "PATCH",
@@ -285,6 +308,9 @@ export default function CampaignsPage() {
       await loadCampaigns();
     } catch (err: any) {
       setError(err?.message || "Failed to update campaign brief.");
+    } finally {
+      savingEditRef.current = false;
+      setSavingEdit(false);
     }
   }
 
@@ -439,9 +465,11 @@ export default function CampaignsPage() {
                   {["IDEA", "BRIEF_DRAFT", "CHANGES_REQUESTED"].includes(activeCampaign.status) && (
                     <button
                       onClick={submitApproval}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                      disabled={submittingApproval}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                     >
-                      <Send className="h-3.5 w-3.5" /> Submit Brief
+                      {submittingApproval ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                      {submittingApproval ? "Submitting..." : "Submit Brief"}
                     </button>
                   )}
                   {activeCampaign.status === "APPROVED" && (
@@ -550,8 +578,22 @@ export default function CampaignsPage() {
                   <input value={editForm.coreMessage} onChange={(e) => setEditForm({ ...editForm, coreMessage: e.target.value })} placeholder="Core Message" className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white" />
                   <input value={editForm.offerCta} onChange={(e) => setEditForm({ ...editForm, offerCta: e.target.value })} placeholder="Offer / CTA" className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white" />
                   <div className="flex gap-2">
-                    <button type="submit" className="px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer">Save Brief Version</button>
-                    <button type="button" onClick={() => setEditing(false)} className="px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 font-semibold cursor-pointer">Cancel</button>
+                    <button
+                      type="submit"
+                      disabled={savingEdit}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold disabled:opacity-50 cursor-pointer"
+                    >
+                      {savingEdit && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      {savingEdit ? "Saving..." : "Save Brief Version"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingEdit}
+                      onClick={() => setEditing(false)}
+                      className="px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 font-semibold disabled:opacity-50 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
                   </div>
                 </form>
               )}
@@ -764,14 +806,6 @@ export default function CampaignsPage() {
         </div>
       )}
 
-      {banner && (
-        <div
-          role="status"
-          className="fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-lg flex items-center gap-2"
-        >
-          <span>{banner}</span>
-        </div>
-      )}
     </AppShell>
   );
 }

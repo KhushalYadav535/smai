@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   BarChart3,
@@ -115,6 +115,10 @@ export default function PerformancePage() {
     spend: "350",
   });
   const [analyzing, setAnalyzing] = useState(false);
+  const [importingMetrics, setImportingMetrics] = useState(false);
+  const analyzingRef = useRef(false);
+  const importingMetricsRef = useRef(false);
+  const simulatingRef = useRef(false);
   const [deletingIds, setDeletingIds] = useState<Record<string, boolean>>({});
   const isDeleting = (id: string) => Boolean(deletingIds[id]);
   const markDeleting = (id: string, active: boolean) =>
@@ -183,8 +187,11 @@ export default function PerformancePage() {
 
   async function handleImportMetrics(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand) return;
+    if (!activeBrand || importingMetricsRef.current) return;
+    importingMetricsRef.current = true;
+    setImportingMetrics(true);
     setError("");
+    setBanner("");
     const today = new Date().toISOString().slice(0, 10);
     const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
     try {
@@ -213,13 +220,18 @@ export default function PerformancePage() {
       await loadData();
     } catch (err: any) {
       setError(err?.message || "Failed to import metrics.");
+    } finally {
+      importingMetricsRef.current = false;
+      setImportingMetrics(false);
     }
   }
 
   async function handleGenerateInsights() {
-    if (!activeBrand) return;
+    if (!activeBrand || analyzingRef.current) return;
+    analyzingRef.current = true;
     setAnalyzing(true);
     setError("");
+    setBanner("");
     try {
       await apiRequest(`/brands/${activeBrand.id}/performance/insights`, { method: "POST" });
       setBanner("Performance Analyst generated new observed-fact insights.");
@@ -227,15 +239,18 @@ export default function PerformancePage() {
     } catch (err: any) {
       setError(err?.message || "Failed to generate insights.");
     } finally {
+      analyzingRef.current = false;
       setAnalyzing(false);
     }
   }
 
   async function handleRunSimulation(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand) return;
+    if (!activeBrand || simulatingRef.current) return;
+    simulatingRef.current = true;
     setSimulating(true);
     setError("");
+    setBanner("");
     try {
       const isLinkedInInstagram = simForm.channel === "LINKEDIN_INSTAGRAM";
       await apiRequest("/ad-simulations", {
@@ -265,6 +280,7 @@ export default function PerformancePage() {
     } catch (err: any) {
       setError(err?.message || "Failed to run ad simulation.");
     } finally {
+      simulatingRef.current = false;
       setSimulating(false);
     }
   }
@@ -946,16 +962,19 @@ export default function PerformancePage() {
             <div className="flex justify-end gap-2">
               <button
                 type="button"
+                disabled={importingMetrics}
                 onClick={() => setImportOpen(false)}
-                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 disabled:opacity-50 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                disabled={importingMetrics}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
               >
-                Import Metrics
+                {importingMetrics && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {importingMetrics ? "Importing..." : "Import Metrics"}
               </button>
             </div>
           </form>

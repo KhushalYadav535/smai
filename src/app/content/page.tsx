@@ -272,6 +272,11 @@ export default function ContentStudioPage() {
   const [generatingVisual, setGeneratingVisual] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  const creatingRef = useRef(false);
+  const generatingPlanRef = useRef(false);
+  const regeneratingRef = useRef(false);
+  const generatingVisualRef = useRef(false);
+  const savingEditRef = useRef(false);
   const [editing, setEditing] = useState(false);
   const [editCopy, setEditCopy] = useState("");
   const [editCta, setEditCta] = useState("");
@@ -367,9 +372,11 @@ export default function ContentStudioPage() {
 
   async function handleCreateContent(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand) return;
+    if (!activeBrand || creatingRef.current) return;
+    creatingRef.current = true;
     setCreating(true);
     setError("");
+    setBanner("");
     try {
       const submittedForApproval = Boolean(form.submitForApproval);
       const res = await apiRequest<{ contentItem: ContentItem }>(
@@ -395,6 +402,7 @@ export default function ContentStudioPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to generate content.");
     } finally {
+      creatingRef.current = false;
       setCreating(false);
     }
   }
@@ -484,9 +492,11 @@ export default function ContentStudioPage() {
 
   async function saveEdit(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeItem || savingEdit) return;
+    if (!activeItem || savingEditRef.current) return;
+    savingEditRef.current = true;
     setSavingEdit(true);
     setError("");
+    setBanner("");
     const shouldAutoSyncVariants = autoAdaptVariants && !variantsEditedManually;
     try {
       const res = await apiRequest<{ contentItem: ContentItem }>(`/content/${activeItem.id}`, {
@@ -517,6 +527,7 @@ export default function ContentStudioPage() {
     } catch (err: any) {
       setError(err?.message || "Update failed.");
     } finally {
+      savingEditRef.current = false;
       setSavingEdit(false);
     }
   }
@@ -578,9 +589,11 @@ export default function ContentStudioPage() {
   }
 
   async function regenerateVariants() {
-    if (!activeItem) return;
+    if (!activeItem || regeneratingRef.current) return;
+    regeneratingRef.current = true;
     setRegeneratingVariants(true);
     setError("");
+    setBanner("");
     try {
       const res = await apiRequest<{ contentItem: ContentItem }>(
         `/content/${activeItem.id}/generate-variants`,
@@ -598,14 +611,17 @@ export default function ContentStudioPage() {
     } catch (err: any) {
       setError(err?.message || "Variant regeneration failed.");
     } finally {
+      regeneratingRef.current = false;
       setRegeneratingVariants(false);
     }
   }
 
   async function generateVisualConcept() {
-    if (!activeBrand || !activeItem) return;
+    if (!activeBrand || !activeItem || generatingVisualRef.current) return;
+    generatingVisualRef.current = true;
     setGeneratingVisual(true);
     setError("");
+    setBanner("");
     try {
       await apiRequest("/assets/generate-concept", {
         method: "POST",
@@ -621,15 +637,18 @@ export default function ContentStudioPage() {
     } catch (err: any) {
       setError(err?.message || "Visual concept generation failed.");
     } finally {
+      generatingVisualRef.current = false;
       setGeneratingVisual(false);
     }
   }
 
   async function createPlan(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand || !planObjective) return;
+    if (!activeBrand || !planObjective || generatingPlanRef.current) return;
+    generatingPlanRef.current = true;
     setGeneratingPlan(true);
     setError("");
+    setBanner("");
     try {
       await apiRequest(`/brands/${activeBrand.id}/content-plans`, {
         method: "POST",
@@ -641,6 +660,7 @@ export default function ContentStudioPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to generate content plan.");
     } finally {
+      generatingPlanRef.current = false;
       setGeneratingPlan(false);
     }
   }
@@ -1561,14 +1581,6 @@ export default function ContentStudioPage() {
         </div>
       )}
 
-      {banner && (
-        <div
-          role="status"
-          className="fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-lg"
-        >
-          {banner}
-        </div>
-      )}
     </AppShell>
   );
 }
