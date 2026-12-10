@@ -62,7 +62,7 @@ interface ResearchPermission {
 }
 
 export default function BrandsPage() {
-  const { user: currentUser, tenant, businesses, activeBusiness, activeBrand, selectBrand, refreshWorkspace, updateTenantInfo } = useWorkspace();
+  const { user: currentUser, tenant, businesses, activeBusiness, activeBrand, selectBrand, refreshWorkspace, updateTenantInfo, patchBusinessLocal, patchBrandLocal } = useWorkspace();
   const [tab, setTab] = useState<"brain" | "knowledge" | "permissions" | "org" | "team">("brain");
   const [facts, setFacts] = useState<BrainFact[]>([]);
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
@@ -496,6 +496,12 @@ export default function BrandsPage() {
           description: editBizTarget.description || "",
         },
       });
+      patchBusinessLocal(editBizTarget.id, {
+        name: editBizTarget.name,
+        industry: editBizTarget.industry || "",
+        geography: editBizTarget.geography || "",
+        description: editBizTarget.description || "",
+      });
       setEditBizTarget(null);
       setBanner("Business profile updated.");
       refreshWorkspace().catch(() => {});
@@ -517,6 +523,13 @@ export default function BrandsPage() {
           positioning: editBrandTarget.positioning || "",
           shareBusinessFacts: Boolean(editBrandTarget.shareBusinessFacts),
         },
+      });
+      patchBrandLocal(editBrandTarget.id, {
+        name: editBrandTarget.name,
+        description: editBrandTarget.description || "",
+        toneOfVoice: editBrandTarget.toneOfVoice || "",
+        positioning: editBrandTarget.positioning || "",
+        shareBusinessFacts: Boolean(editBrandTarget.shareBusinessFacts),
       });
       setEditBrandTarget(null);
       setBanner("Brand profile updated.");

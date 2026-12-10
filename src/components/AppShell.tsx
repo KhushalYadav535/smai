@@ -77,6 +77,20 @@ export function AppShell({
   const brandMenuRef = useRef<HTMLDivElement | null>(null);
   const brandTriggerRef = useRef<HTMLButtonElement | null>(null);
   const brandOptionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const brandMenuOpenRef = useRef(false);
+  const highlightedBrandIdxRef = useRef(-1);
+  const flatBrandOptionsRef = useRef<Array<{ biz: (typeof businesses)[number]; br: (typeof businesses)[number]["brands"][number] }>>([]);
+
+  function setBrandMenuOpenSync(open: boolean) {
+    brandMenuOpenRef.current = open;
+    setBrandMenuOpen(open);
+  }
+
+  function setHighlightedBrandIdxSync(idx: number) {
+    highlightedBrandIdxRef.current = idx;
+    setHighlightedBrandIdx(idx);
+  }
+
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifLoading, setNotifLoading] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -86,11 +100,13 @@ export function AppShell({
     if (!brandMenuOpen) return;
     function handleOutsideClick(e: MouseEvent) {
       if (brandMenuRef.current && !brandMenuRef.current.contains(e.target as Node)) {
-        setBrandMenuOpen(false);
+        setBrandMenuOpenSync(false);
       }
     }
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setBrandMenuOpen(false);
+      if (e.key === "Escape") {
+        setBrandMenuOpenSync(false);
+      }
     }
     document.addEventListener("mousedown", handleOutsideClick);
     document.addEventListener("keydown", handleKeyDown);
@@ -154,6 +170,8 @@ export function AppShell({
   const flatBrandOptions = businesses.flatMap((biz) =>
     biz.brands.map((br) => ({ biz, br }))
   );
+  flatBrandOptionsRef.current = flatBrandOptions;
+  brandOptionRefs.current.length = flatBrandOptions.length;
   const selectedBrandIdx = flatBrandOptions.findIndex(
     (opt) => opt.br.id === activeBrand?.id
   );
@@ -169,9 +187,6 @@ export function AppShell({
     if (brandMenuOpen && highlightedBrandIdx >= 0) {
       const optEl = brandOptionRefs.current[highlightedBrandIdx];
       optEl?.scrollIntoView({ block: "nearest" });
-      if (document.activeElement && brandMenuRef.current?.contains(document.activeElement)) {
-        optEl?.focus({ preventScroll: true });
-      }
     }
   }, [brandMenuOpen, highlightedBrandIdx]);
 
@@ -278,66 +293,84 @@ export function AppShell({
   );
 
   function commitBrandOption(idx: number) {
-    const opt = flatBrandOptions[idx];
+    const opts = flatBrandOptionsRef.current;
+    const opt = opts[idx];
     if (!opt) return;
     selectBrand(opt.biz.id, opt.br.id);
-    setBrandMenuOpen(false);
-    setHighlightedBrandIdx(idx);
+    setBrandMenuOpenSync(false);
+    setHighlightedBrandIdxSync(idx);
     requestAnimationFrame(() => brandTriggerRef.current?.focus({ preventScroll: true }));
   }
 
   function handleBrandSwitcherKeyDown(e: React.KeyboardEvent) {
-    const total = flatBrandOptions.length;
+    const opts = flatBrandOptionsRef.current;
+    const total = opts.length;
     if (total === 0) return;
+
+    const isOpen = brandMenuOpenRef.current;
+    const curHighlight = highlightedBrandIdxRef.current;
+    const currentSelectedIdx = opts.findIndex((o) => o.br.id === activeBrand?.id);
+    const curActiveIdx =
+      curHighlight >= 0 && curHighlight < total
+        ? curHighlight
+        : currentSelectedIdx >= 0
+        ? currentSelectedIdx
+        : 0;
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      const baseIdx = brandMenuOpen ? activeOptionIdx : selectedBrandIdx >= 0 ? selectedBrandIdx : -1;
+      e.stopPropagation();
+      const baseIdx = isOpen ? curActiveIdx : currentSelectedIdx >= 0 ? currentSelectedIdx : -1;
       const nextIdx = (baseIdx + 1) % total;
-      setHighlightedBrandIdx(nextIdx);
-      if (!brandMenuOpen) setBrandMenuOpen(true);
+      setHighlightedBrandIdxSync(nextIdx);
+      if (!isOpen) setBrandMenuOpenSync(true);
       return;
     }
 
     if (e.key === "ArrowUp") {
       e.preventDefault();
-      const baseIdx = brandMenuOpen ? activeOptionIdx : selectedBrandIdx >= 0 ? selectedBrandIdx : 0;
+      e.stopPropagation();
+      const baseIdx = isOpen ? curActiveIdx : currentSelectedIdx >= 0 ? currentSelectedIdx : 0;
       const nextIdx = (baseIdx - 1 + total) % total;
-      setHighlightedBrandIdx(nextIdx);
-      if (!brandMenuOpen) setBrandMenuOpen(true);
+      setHighlightedBrandIdxSync(nextIdx);
+      if (!isOpen) setBrandMenuOpenSync(true);
       return;
     }
 
     if (e.key === "Home") {
       e.preventDefault();
-      setHighlightedBrandIdx(0);
-      if (!brandMenuOpen) setBrandMenuOpen(true);
+      e.stopPropagation();
+      setHighlightedBrandIdxSync(0);
+      if (!isOpen) setBrandMenuOpenSync(true);
       return;
     }
 
     if (e.key === "End") {
       e.preventDefault();
-      setHighlightedBrandIdx(total - 1);
-      if (!brandMenuOpen) setBrandMenuOpen(true);
+      e.stopPropagation();
+      setHighlightedBrandIdxSync(total - 1);
+      if (!isOpen) setBrandMenuOpenSync(true);
       return;
     }
 
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      if (!brandMenuOpen) {
-        setHighlightedBrandIdx(selectedBrandIdx >= 0 ? selectedBrandIdx : 0);
-        setBrandMenuOpen(true);
+      e.stopPropagation();
+      if (!isOpen) {
+        setHighlightedBrandIdxSync(currentSelectedIdx >= 0 ? currentSelectedIdx : 0);
+        setBrandMenuOpenSync(true);
       } else {
-        commitBrandOption(activeOptionIdx);
+        commitBrandOption(curActiveIdx);
       }
       return;
     }
 
     if (e.key === "Escape") {
       e.preventDefault();
-      setBrandMenuOpen(false);
+      e.stopPropagation();
+      setBrandMenuOpenSync(false);
     } else if (e.key === "Tab") {
-      setBrandMenuOpen(false);
+      setBrandMenuOpenSync(false);
     }
   }
 
@@ -383,13 +416,11 @@ export function AppShell({
                     : undefined
                 }
                 onClick={() => {
-                  setBrandMenuOpen((open) => {
-                    const next = !open;
-                    if (next) {
-                      setHighlightedBrandIdx(selectedBrandIdx >= 0 ? selectedBrandIdx : 0);
-                    }
-                    return next;
-                  });
+                  const next = !brandMenuOpenRef.current;
+                  if (next) {
+                    setHighlightedBrandIdxSync(selectedBrandIdx >= 0 ? selectedBrandIdx : 0);
+                  }
+                  setBrandMenuOpenSync(next);
                 }}
                 onKeyDown={handleBrandSwitcherKeyDown}
                 onKeyUp={(e) => {
@@ -434,11 +465,12 @@ export function AppShell({
                             tabIndex={-1}
                             aria-selected={isSelected}
                             onMouseEnter={() => {
-                              if (flatIdx >= 0) setHighlightedBrandIdx(flatIdx);
+                              if (flatIdx >= 0) setHighlightedBrandIdxSync(flatIdx);
                             }}
                             onKeyDown={(e) => {
                               if (e.key === "Enter" || e.key === " ") {
                                 e.preventDefault();
+                                e.stopPropagation();
                                 commitBrandOption(flatIdx);
                                 return;
                               }
@@ -449,8 +481,8 @@ export function AppShell({
                             }}
                             onClick={() => {
                               selectBrand(biz.id, br.id);
-                              setHighlightedBrandIdx(flatIdx);
-                              setBrandMenuOpen(false);
+                              setHighlightedBrandIdxSync(flatIdx);
+                              setBrandMenuOpenSync(false);
                             }}
                             className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                               isHighlighted

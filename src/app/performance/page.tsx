@@ -57,7 +57,14 @@ interface AdSimulation {
   dailyBudget: number;
   currency: string;
   confidence: string;
+  assumptions?: {
+    requestedChannel?: string;
+    requestedChannels?: string[];
+    [key: string]: any;
+  };
   scenarios: {
+    displayChannel?: string;
+    requestedChannels?: string[];
     low: any;
     base: any;
     high: any;
@@ -65,6 +72,7 @@ interface AdSimulation {
   };
   benchmarkSnapshot: Array<{
     channel: string;
+    channelLabel?: string;
     sourceType: string;
     sourceName: string;
     observedDate: string;
@@ -229,13 +237,13 @@ export default function PerformancePage() {
     setSimulating(true);
     setError("");
     try {
-      const isLinkedInMetaOnly = simForm.channel === "LINKEDIN_INSTAGRAM";
+      const isLinkedInInstagram = simForm.channel === "LINKEDIN_INSTAGRAM";
       await apiRequest("/ad-simulations", {
         method: "POST",
         body: {
           brandId: activeBrand.id,
-          channel: isLinkedInMetaOnly ? "MULTI_CHANNEL" : simForm.channel,
-          ...(isLinkedInMetaOnly ? { channels: ["LINKEDIN_ADS", "META_ADS"] } : {}),
+          channel: isLinkedInInstagram ? "MULTI_CHANNEL" : simForm.channel,
+          ...(isLinkedInInstagram ? { channels: ["LINKEDIN_ADS", "INSTAGRAM_ADS"] } : {}),
           objective: simForm.objective,
           geography: simForm.geography,
           audience: simForm.audience,
@@ -611,7 +619,8 @@ export default function PerformancePage() {
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
               >
                 <option value="MULTI_CHANNEL">Multi-Channel Comparison (Meta + Google + LinkedIn)</option>
-                <option value="LINKEDIN_INSTAGRAM">LinkedIn + Instagram / Meta Ads (2-Channel)</option>
+                <option value="LINKEDIN_INSTAGRAM">LinkedIn + Instagram Ads (2-Channel)</option>
+                <option value="INSTAGRAM_ADS">Instagram Ads</option>
                 <option value="META_ADS">Meta Ads</option>
                 <option value="GOOGLE_ADS">Google Ads</option>
                 <option value="LINKEDIN_ADS">LinkedIn Ads</option>
@@ -737,7 +746,7 @@ export default function PerformancePage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
                     <div>
                       <div className="text-base font-bold text-slate-900">
-                        {sim.channel.replace("_", " ")} — {sim.currency} {sim.totalBudget.toLocaleString()} ({sim.durationDays}d)
+                        {String(sim.assumptions?.requestedChannel || sim.scenarios?.displayChannel || sim.channel).replace(/_/g, " ")} — {sim.currency} {sim.totalBudget.toLocaleString()} ({sim.durationDays}d)
                       </div>
                       <div className="text-xs text-slate-500">
                         Objective: {sim.objective} • {sim.geography} • Daily: {sim.currency} {sim.dailyBudget}
@@ -794,7 +803,7 @@ export default function PerformancePage() {
                         {sim.scenarios.channelBreakdown.map((cb: any) => (
                           <div key={cb.channel} className="p-3 rounded-xl border border-slate-200">
                             <div className="font-bold text-slate-900">
-                              {cb.channel.replace("_", " ")} ({cb.recommendedAllocationPct}%)
+                              {(cb.channelLabel || cb.channel.replace(/_/g, " ")).toUpperCase()} ({cb.recommendedAllocationPct}%)
                             </div>
                             <div className="text-slate-600 mt-1">
                               Budget: ${cb.allocatedBudget} • Est. Leads: {cb.base.leads} • CPL: ${cb.base.cpl ?? "—"}

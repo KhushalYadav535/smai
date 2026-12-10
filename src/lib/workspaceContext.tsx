@@ -69,6 +69,8 @@ interface WorkspaceContextValue {
   setBrandPendingApprovals: (brandId: string, count: number) => void;
   setUnreadNotificationsCount: (count: number) => void;
   updateTenantInfo: (nextTenant: Partial<TenantInfo>) => void;
+  patchBusinessLocal: (businessId: string, patch: Partial<BusinessSummary>) => void;
+  patchBrandLocal: (brandId: string, patch: Partial<BrandSummary>) => void;
   logout: () => void;
 }
 
@@ -179,6 +181,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const updateTenantInfo = useCallback((nextTenant: Partial<TenantInfo>) => {
     if (!nextTenant) return;
     setTenant((prev) => (prev ? { ...prev, ...nextTenant } : (nextTenant as TenantInfo)));
+  }, []);
+
+  const patchBusinessLocal = useCallback((businessId: string, patch: Partial<BusinessSummary>) => {
+    setBusinesses((prev) => prev.map((b) => (b.id === businessId ? { ...b, ...patch } : b)));
+  }, []);
+
+  const patchBrandLocal = useCallback((brandId: string, patch: Partial<BrandSummary>) => {
+    setBusinesses((prev) =>
+      prev.map((b) => ({
+        ...b,
+        brands: (b.brands || []).map((br) => (br.id === brandId ? { ...br, ...patch } : br)),
+      }))
+    );
   }, []);
 
   const refreshWorkspace = useCallback(async () => {
@@ -298,6 +313,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         setBrandPendingApprovals,
         setUnreadNotificationsCount,
         updateTenantInfo,
+        patchBusinessLocal,
+        patchBrandLocal,
         logout,
       }}
     >

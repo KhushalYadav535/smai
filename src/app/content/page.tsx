@@ -79,14 +79,15 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
       ? String(meta.accentColor)
       : "#4F46E5";
     const titleLines = wrapSvgLines(title, 32, 3);
-    const subLines = wrapSvgLines(subtext, 44, 2);
+    const subLines = wrapSvgLines(subtext, 50, 3);
     const line1 = titleLines[0] || "";
     const line2 = titleLines[1] || "";
     const line3 = titleLines[2] || "";
     const sub1 = subLines[0] || "";
     const sub2 = subLines[1] || "";
-    const titleFont = titleLines.length >= 3 ? 16 : titleLines.length === 2 ? 18 : 22;
-    const subBaseY = titleLines.length >= 3 ? 190 : line2 ? 174 : 152;
+    const sub3 = subLines[2] || "";
+    const titleFont = titleLines.length >= 3 ? 16 : titleLines.length === 2 ? 18 : 21;
+    const subBaseY = titleLines.length >= 3 ? 174 : line2 ? 162 : 140;
 
     return (
       <div className={`${heightClass} w-full bg-slate-50 flex items-center justify-center overflow-hidden p-1.5`}>
@@ -120,27 +121,32 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
           <text x="121" y="62" fontFamily="Inter, Arial, sans-serif" fontSize="11" fontWeight="700" fill={accent} textAnchor="middle">
             {brandLabel}
           </text>
-          <text x="46" y="114" fontFamily="Inter, Arial, sans-serif" fontSize={titleFont} fontWeight="700" fill="#0F172A">
+          <text x="46" y={titleLines.length >= 3 ? 98 : line2 ? 104 : 112} fontFamily="Inter, Arial, sans-serif" fontSize={titleFont} fontWeight="700" fill="#0F172A">
             {line1}
           </text>
           {line2 && (
-            <text x="46" y={titleLines.length >= 3 ? 138 : 142} fontFamily="Inter, Arial, sans-serif" fontSize={titleFont} fontWeight="700" fill="#0F172A">
+            <text x="46" y={titleLines.length >= 3 ? 120 : 130} fontFamily="Inter, Arial, sans-serif" fontSize={titleFont} fontWeight="700" fill="#0F172A">
               {line2}
             </text>
           )}
           {line3 && (
-            <text x="46" y="162" fontFamily="Inter, Arial, sans-serif" fontSize={titleFont} fontWeight="700" fill="#0F172A">
+            <text x="46" y="142" fontFamily="Inter, Arial, sans-serif" fontSize={titleFont} fontWeight="700" fill="#0F172A">
               {line3}
             </text>
           )}
           {sub1 && (
-            <text x="46" y={subBaseY} fontFamily="Inter, Arial, sans-serif" fontSize="13" fill="#475569">
+            <text x="46" y={subBaseY} fontFamily="Inter, Arial, sans-serif" fontSize="12" fill="#475569">
               {sub1}
             </text>
           )}
           {sub2 && (
-            <text x="46" y={subBaseY + 20} fontFamily="Inter, Arial, sans-serif" fontSize="13" fill="#475569">
+            <text x="46" y={subBaseY + 17} fontFamily="Inter, Arial, sans-serif" fontSize="12" fill="#475569">
               {sub2}
+            </text>
+          )}
+          {sub3 && (
+            <text x="46" y={subBaseY + 34} fontFamily="Inter, Arial, sans-serif" fontSize="12" fill="#475569">
+              {sub3}
             </text>
           )}
           <rect x="46" y="250" width="128" height="32" rx="8" fill={accent} />
