@@ -229,11 +229,13 @@ export default function PerformancePage() {
     setSimulating(true);
     setError("");
     try {
+      const isLinkedInMetaOnly = simForm.channel === "LINKEDIN_INSTAGRAM";
       await apiRequest("/ad-simulations", {
         method: "POST",
         body: {
           brandId: activeBrand.id,
-          channel: simForm.channel,
+          channel: isLinkedInMetaOnly ? "MULTI_CHANNEL" : simForm.channel,
+          ...(isLinkedInMetaOnly ? { channels: ["LINKEDIN_ADS", "META_ADS"] } : {}),
           objective: simForm.objective,
           geography: simForm.geography,
           audience: simForm.audience,
@@ -609,6 +611,7 @@ export default function PerformancePage() {
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
               >
                 <option value="MULTI_CHANNEL">Multi-Channel Comparison (Meta + Google + LinkedIn)</option>
+                <option value="LINKEDIN_INSTAGRAM">LinkedIn + Instagram / Meta Ads (2-Channel)</option>
                 <option value="META_ADS">Meta Ads</option>
                 <option value="GOOGLE_ADS">Google Ads</option>
                 <option value="LINKEDIN_ADS">LinkedIn Ads</option>

@@ -253,8 +253,11 @@ export default function ContentStudioPage() {
       return next;
     });
   const [exportPreview, setExportPreview] = useState<any>(null);
+  const [assetPickerOpen, setAssetPickerOpen] = useState(false);
+  const [attachingAssetId, setAttachingAssetId] = useState<string | null>(null);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
+  const autoSyncPrefRef = useRef<Record<string, boolean>>({});
 
   const [form, setForm] = useState({
     topic: "",
@@ -373,14 +376,62 @@ export default function ContentStudioPage() {
       }
       fd.append("runAiAnalysis", "true");
 
-      await apiRequest("/assets/upload", { method: "POST", body: fd, isFormData: true });
-      setBanner(`Uploaded "${file.name}" with draft AI caption & tag suggestions.`);
+      const uploadRes = await apiRequest<{ asset?: CreativeAsset }>("/assets/upload", {
+        method: "POST",
+        body: fd,
+        isFormData: true,
+      });
+      if (uploadRes.asset) {
+        setAssets((prev) => [uploadRes.asset!, ...prev.filter((a) => a.id !== uploadRes.asset!.id)]);
+        if (attachToItem && activeItem) {
+          setItems((prev) =>
+            prev.map((it) =>
+              it.id === activeItem.id
+                ? {
+                    ...it,
+                    assets: [
+                      uploadRes.asset!,
+                      ...(it.assets || []).filter((a) => a.id !== uploadRes.asset!.id),
+                    ],
+                  }
+                : it
+            )
+          );
+        }
+      }
+      setBanner(
+        attachToItem && activeItem
+          ? `Attached "${file.name}" to "${activeItem.topic}".`
+          : `Uploaded "${file.name}" with draft AI caption & tag suggestions.`
+      );
       await loadContent(true);
     } catch (err: any) {
       setError(err?.message || "Image upload failed.");
     } finally {
       setUploadingAsset(false);
       e.target.value = "";
+    }
+  }
+
+  async function attachExistingAsset(assetId: string) {
+    if (!activeItem || attachingAssetId) return;
+    setAttachingAssetId(assetId);
+    setError("");
+    try {
+      const res = await apiRequest<{ asset?: CreativeAsset; contentItem?: ContentItem }>(
+        `/content/${activeItem.id}/assets`,
+        { method: "POST", body: { assetId } }
+      );
+      if (res.contentItem) {
+        setItems((prev) => prev.map((i) => (i.id === res.contentItem!.id ? res.contentItem! : i)));
+      }
+      setAssetPickerOpen(false);
+      setBanner(`Attached "${res.asset?.originalFilename || "asset"}" to "${activeItem.topic}".`);
+      await loadContent(true);
+    } catch (err: any) {
+      setError(err?.message || "Could not attach asset.");
+    } finally {
+      setAttachingAssetId(null);
     }
   }
 
@@ -417,10 +468,13 @@ export default function ContentStudioPage() {
         },
       });
       setEditing(false);
+      autoSyncPrefRef.current[res.contentItem.id] = shouldAutoSyncVariants;
       setItems((prev) => prev.map((i) => (i.id === res.contentItem.id ? res.contentItem : i)));
       setSelectedVer(res.contentItem.currentVersion);
       setBanner(
-        `Saved version v${res.contentItem.currentVersion} (${res.contentItem.status}). Edited approved content requires fresh approval.`
+        shouldAutoSyncVariants
+          ? `Saved v${res.contentItem.currentVersion} (${res.contentItem.status}) with synced platform variants.`
+          : `Saved v${res.contentItem.currentVersion} (${res.contentItem.status}) — platform variants kept unchanged (auto-sync OFF).`
       );
       loadContent(true);
       refreshWorkspace().catch(() => {});
@@ -903,7 +957,7 @@ export default function ContentStudioPage() {
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="font-semibold text-sm text-slate-900 line-clamp-1">{item.topic}</div>
+                    <div className="font-semibold text-sm text-slate-900 leading-snug break-words">{item.topic}</div>
                     <StatusBadge status={item.status} />
                   </div>
                   <div className="text-xs text-slate-500 mt-1.5 flex items-center justify-between">
@@ -952,6 +1006,15 @@ export default function ContentStudioPage() {
                     />
                   </label>
                   <button
+                    type="button"
+                    onClick={() => setAssetPickerOpen(true)}
+                    disabled={assets.length === 0}
+                    title={assets.length === 0 ? "Upload an asset in Creative Assets first" : "Attach an existing brand image to this post"}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    <ImageIcon className="h-3.5 w-3.5" /> Pick Asset
+                  </button>
+                  <button
                     onClick={regenerateVariants}
                     disabled={regeneratingVariants}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold cursor-pointer"
@@ -969,11 +1032,12 @@ export default function ContentStudioPage() {
                   </button>
                   <button
                     onClick={() => {
+                      const savedPref = autoSyncPrefRef.current[activeItem.id];
                       setEditCopy(activeVersion.coreCopy);
                       setEditCta(activeVersion.cta || "");
                       setEditSchedule(activeItem.scheduledFor ? activeItem.scheduledFor.slice(0, 10) : "");
                       setEditVariants((activeVersion.platformVariants || []).map((v) => ({ ...v })));
-                      setAutoAdaptVariants(true);
+                      setAutoAdaptVariants(savedPref !== undefined ? savedPref : true);
                       setVariantsEditedManually(false);
                       setEditing(true);
                     }}
@@ -1022,6 +1086,11 @@ export default function ContentStudioPage() {
 
               {editing ? (
                 <form onSubmit={saveEdit} className="space-y-3">
+                  {error && (
+                    <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                      {error}
+                    </div>
+                  )}
                   <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
                     {["DRAFT", "CHANGES_REQUESTED"].includes(activeItem.status)
                       ? "Editing draft copy."
@@ -1133,6 +1202,19 @@ export default function ContentStudioPage() {
                     </div>
                   )}
 
+                  {/* Core Copy & CTA (always reflects latest version even when auto-sync is OFF) */}
+                  <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase text-slate-400">Core Copy</span>
+                      {activeVersion.cta && (
+                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 font-semibold">
+                          CTA: {activeVersion.cta}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-800 whitespace-pre-wrap">{activeVersion.coreCopy}</p>
+                  </div>
+
                   {/* Platform Variants */}
                   <div>
                     <h3 className="text-xs font-bold uppercase text-slate-400 mb-2">
@@ -1153,6 +1235,11 @@ export default function ContentStudioPage() {
                               </span>
                             </div>
                             <p className="text-xs text-slate-800 whitespace-pre-wrap">{v.copy}</p>
+                            {v.cta && (
+                              <div className="text-[11px] text-slate-700 font-medium">
+                                CTA: {v.cta}
+                              </div>
+                            )}
                             {v.hashtags?.length > 0 && (
                               <div className="text-[11px] text-indigo-600">
                                 {v.hashtags.join(" ")}
@@ -1358,6 +1445,54 @@ export default function ContentStudioPage() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Existing Creative Asset Picker Modal (Z4) */}
+      {assetPickerOpen && activeItem && (
+        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">Attach Brand Asset to "{activeItem.topic}"</h3>
+              <button
+                type="button"
+                onClick={() => setAssetPickerOpen(false)}
+                className="px-3 py-1 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-96 overflow-y-auto">
+              {assets.map((asset) => {
+                const alreadyAttached = (activeItem.assets || []).some((a) => a.id === asset.id);
+                return (
+                  <div key={asset.id} className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50 flex flex-col">
+                    <AssetThumbnail asset={asset} heightClass="h-32" />
+                    <div className="p-3 flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-800 truncate">{asset.originalFilename}</span>
+                      <button
+                        type="button"
+                        disabled={alreadyAttached || attachingAssetId === asset.id}
+                        onClick={() => attachExistingAsset(asset.id)}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-semibold disabled:opacity-50 shrink-0 cursor-pointer"
+                      >
+                        {alreadyAttached ? "Attached" : attachingAssetId === asset.id ? "Attaching..." : "Attach to Post"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {banner && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-lg"
+        >
+          {banner}
         </div>
       )}
     </AppShell>

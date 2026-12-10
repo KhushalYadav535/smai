@@ -63,6 +63,7 @@ export default function ConversationPage() {
   const { activeBrand, refreshWorkspace } = useWorkspace();
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [loadingThreads, setLoadingThreads] = useState(true);
+  const [threadViewStatus, setThreadViewStatus] = useState<"ACTIVE" | "ARCHIVED">("ACTIVE");
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [renamingConvId, setRenamingConvId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -82,13 +83,14 @@ export default function ConversationPage() {
   const pendingSendKeyRef = useRef<{ convId: string; text: string; key: string } | null>(null);
   const summaryPollAttemptsRef = useRef<Record<string, number>>({});
 
-  const loadConversations = useCallback(async (brandIdOverride?: string, silent = false) => {
+  const loadConversations = useCallback(async (brandIdOverride?: string, silent = false, statusOverride?: "ACTIVE" | "ARCHIVED") => {
     const targetBrandId = brandIdOverride || activeBrand?.id;
+    const targetStatus = statusOverride || threadViewStatus;
     if (!targetBrandId) return;
     if (!silent) setLoadingThreads(true);
     try {
       const res = await apiRequest<{ conversations: ConversationSummary[] }>(
-        `/conversations?brandId=${targetBrandId}`
+        `/conversations?brandId=${targetBrandId}&status=${targetStatus}`
       );
       setConversations(res.conversations || []);
       const urlCid = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("conversationId") : null;
@@ -107,7 +109,7 @@ export default function ConversationPage() {
     } finally {
       if (!silent) setLoadingThreads(false);
     }
-  }, [activeBrand?.id]);
+  }, [activeBrand?.id, threadViewStatus]);
 
   const loadMessages = useCallback(async (convId: string) => {
     try {
@@ -133,8 +135,8 @@ export default function ConversationPage() {
     setThreadMenuOpen(false);
     setLoadingThreads(true);
     setError("");
-    loadConversations(activeBrand.id);
-  }, [activeBrand?.id, loadConversations]);
+    loadConversations(activeBrand.id, false, threadViewStatus);
+  }, [activeBrand?.id, threadViewStatus, loadConversations]);
 
   useEffect(() => {
     if (activeConvId) {
@@ -254,6 +256,29 @@ export default function ConversationPage() {
         setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, title: previousTitle } : c)));
       }
       setError(err?.message || "Could not rename conversation.");
+    }
+  }
+
+  async function restoreConversation(convId: string) {
+    setError("");
+    const remaining = conversations.filter((c) => c.id !== convId);
+    setConversations(remaining);
+    if (activeConvId === convId) {
+      const nextActive = remaining[0]?.id || null;
+      setActiveConvId(nextActive);
+      if (!nextActive) {
+        setMessages([]);
+        setWorkflows([]);
+      }
+    }
+    try {
+      await apiRequest(`/conversations/${convId}`, { method: "PATCH", body: { status: "ACTIVE" } });
+      setThreadViewStatus("ACTIVE");
+      await loadConversations(activeBrand?.id, false, "ACTIVE");
+      setActiveConvId(convId);
+    } catch (err: any) {
+      setError(err?.message || "Could not restore conversation.");
+      loadConversations(undefined, true);
     }
   }
 
@@ -422,7 +447,7 @@ export default function ConversationPage() {
         <div className="lg:col-span-3 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs relative">
           <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500 truncate">
-              {activeBrand?.name} Threads
+              {activeBrand?.name} {threadViewStatus === "ARCHIVED" ? "Archived" : "Threads"}
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
               <span className="text-xs text-slate-400">
@@ -439,14 +464,49 @@ export default function ConversationPage() {
               </button>
             </div>
           </div>
+          <div className="px-3 py-1.5 border-b border-slate-100 bg-white flex gap-1.5 text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setThreadViewStatus("ACTIVE")}
+              className={`flex-1 py-1 rounded-md transition-colors cursor-pointer ${
+                threadViewStatus === "ACTIVE"
+                  ? "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                  : "text-slate-500 hover:bg-slate-50"
+              }`}
+            >
+              Active
+            </button>
+            <button
+              type="button"
+              onClick={() => setThreadViewStatus("ARCHIVED")}
+              className={`flex-1 py-1 rounded-md transition-colors cursor-pointer ${
+                threadViewStatus === "ARCHIVED"
+                  ? "bg-amber-50 text-amber-800 border border-amber-200"
+                  : "text-slate-500 hover:bg-slate-50"
+              }`}
+            >
+              Archived
+            </button>
+          </div>
           {threadMenuOpen && (
-            <div className="absolute right-3 top-11 w-48 bg-white border border-slate-200 rounded-xl shadow-lg z-20 py-1 text-xs">
+            <div className="absolute right-3 top-11 w-52 bg-white border border-slate-200 rounded-xl shadow-lg z-20 py-1 text-xs">
               <button
                 type="button"
                 onClick={handleNewConversation}
                 className="w-full text-left px-3 py-2 text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5 text-indigo-600" /> New Thread
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setThreadMenuOpen(false);
+                  setThreadViewStatus((s) => (s === "ARCHIVED" ? "ACTIVE" : "ARCHIVED"));
+                }}
+                className="w-full text-left px-3 py-2 text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+              >
+                <Archive className="h-3.5 w-3.5 text-amber-600" />{" "}
+                {threadViewStatus === "ARCHIVED" ? "View Active Threads" : "View Archived Threads"}
               </button>
               {activeConvId && conversations.some((c) => c.id === activeConvId) && (
                 <>
@@ -461,17 +521,31 @@ export default function ConversationPage() {
                   >
                     <Edit3 className="h-3.5 w-3.5 text-slate-500" /> Rename Active Thread
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const targetId = activeConvId;
-                      setThreadMenuOpen(false);
-                      archiveConversation(targetId);
-                    }}
-                    className="w-full text-left px-3 py-2 text-amber-700 hover:bg-amber-50 flex items-center gap-2 cursor-pointer"
-                  >
-                    <Archive className="h-3.5 w-3.5" /> Archive Active Thread
-                  </button>
+                  {threadViewStatus === "ARCHIVED" ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetId = activeConvId;
+                        setThreadMenuOpen(false);
+                        restoreConversation(targetId);
+                      }}
+                      className="w-full text-left px-3 py-2 text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" /> Restore Active Thread
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetId = activeConvId;
+                        setThreadMenuOpen(false);
+                        archiveConversation(targetId);
+                      }}
+                      className="w-full text-left px-3 py-2 text-amber-700 hover:bg-amber-50 flex items-center gap-2 cursor-pointer"
+                    >
+                      <Archive className="h-3.5 w-3.5" /> Archive Active Thread
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -494,8 +568,21 @@ export default function ConversationPage() {
                 Loading threads...
               </div>
             ) : conversations.length === 0 ? (
-              <div className="p-5 text-xs text-slate-500 text-center">
-                No conversations yet for this brand. Start a conversation to launch your AI agency.
+              <div className="p-5 text-xs text-slate-500 text-center space-y-2">
+                <div>
+                  {threadViewStatus === "ARCHIVED"
+                    ? "No archived threads for this brand."
+                    : "No conversations yet for this brand. Start a conversation to launch your AI agency."}
+                </div>
+                {threadViewStatus === "ARCHIVED" && (
+                  <button
+                    type="button"
+                    onClick={() => setThreadViewStatus("ACTIVE")}
+                    className="text-indigo-600 font-semibold hover:underline cursor-pointer"
+                  >
+                    Return to Active Threads
+                  </button>
+                )}
               </div>
             ) : (
               conversations.map((conv) => (
@@ -553,9 +640,19 @@ export default function ConversationPage() {
                         <button onClick={() => startRenameConversation(conv)} title="Rename" className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer">
                           <Edit3 className="h-3 w-3" />
                         </button>
-                        <button onClick={() => archiveConversation(conv.id)} title="Archive" className="p-0.5 text-slate-400 hover:text-amber-700 cursor-pointer">
-                          <Archive className="h-3 w-3" />
-                        </button>
+                        {threadViewStatus === "ARCHIVED" ? (
+                          <button
+                            onClick={() => restoreConversation(conv.id)}
+                            title="Restore / Unarchive"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[10px] font-semibold cursor-pointer"
+                          >
+                            <RotateCcw className="h-2.5 w-2.5" /> Restore
+                          </button>
+                        ) : (
+                          <button onClick={() => archiveConversation(conv.id)} title="Archive" className="p-0.5 text-slate-400 hover:text-amber-700 cursor-pointer">
+                            <Archive className="h-3 w-3" />
+                          </button>
+                        )}
                         <button onClick={() => deleteConversation(conv.id)} title="Delete" className="p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer">
                           <Trash2 className="h-3 w-3" />
                         </button>
