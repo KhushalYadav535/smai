@@ -25,6 +25,8 @@ interface CreativeAsset {
   mimeType: string;
   width?: number;
   height?: number;
+  checksum?: string;
+  contentItemId?: string | null;
   source: string;
   signedUrl: string;
   aiMetadata?: {
@@ -241,6 +243,8 @@ export default function ContentStudioPage() {
   const [uploadingAsset, setUploadingAsset] = useState(false);
   const [regeneratingVariants, setRegeneratingVariants] = useState(false);
   const [generatingVisual, setGeneratingVisual] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [editing, setEditing] = useState(false);
   const [editCopy, setEditCopy] = useState("");
   const [editCta, setEditCta] = useState("");
@@ -482,7 +486,6 @@ export default function ContentStudioPage() {
           ? `Saved v${res.contentItem.currentVersion} (${res.contentItem.status}) with synced platform variants.`
           : `Saved v${res.contentItem.currentVersion} (${res.contentItem.status}) — platform variants kept unchanged (auto-sync OFF).`
       );
-      loadContent(true);
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Update failed.");
@@ -565,7 +568,6 @@ export default function ContentStudioPage() {
       setItems((prev) => prev.map((i) => (i.id === res.contentItem.id ? res.contentItem : i)));
       setSelectedVer(res.contentItem.currentVersion);
       setBanner(`Regenerated platform variants as v${res.contentItem.currentVersion}.`);
-      loadContent(true);
     } catch (err: any) {
       setError(err?.message || "Variant regeneration failed.");
     } finally {
@@ -617,15 +619,37 @@ export default function ContentStudioPage() {
   }
 
   async function submitApproval() {
-    if (!activeItem || !activeBrand) return;
+    if (!activeItem || !activeBrand || submittingRef.current) return;
+    const targetItem = activeItem;
+    const targetBrandId = activeBrand.id;
+    submittingRef.current = true;
+    setSubmitting(true);
+    setError("");
+    setBanner("");
     try {
-      await apiRequest(`/content/${activeItem.id}/submit`, { method: "POST" });
-      setBanner(`Submitted v${activeItem.currentVersion} for approval.`);
-      adjustPendingApprovals(activeBrand.id, 1);
+      await apiRequest(`/content/${targetItem.id}/submit`, { method: "POST" });
+      setItems((prev) =>
+        prev.map((i) =>
+          i.id === targetItem.id
+            ? {
+                ...i,
+                status: "IN_REVIEW",
+                versions: (i.versions || []).map((v) =>
+                  v.version === targetItem.currentVersion ? { ...v, status: "IN_REVIEW" } : v
+                ),
+              }
+            : i
+        )
+      );
+      setBanner(`Submitted v${targetItem.currentVersion} for approval.`);
+      adjustPendingApprovals(targetBrandId, 1);
       await loadContent(true);
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Submit failed.");
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   }
 
@@ -1055,10 +1079,13 @@ export default function ContentStudioPage() {
                   </button>
                   {["DRAFT", "CHANGES_REQUESTED"].includes(activeItem.status) && (
                     <button
+                      type="button"
                       onClick={submitApproval}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                      disabled={submitting}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
                     >
-                      <Send className="h-3.5 w-3.5" /> Submit
+                      {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}{" "}
+                      {submitting ? "Submitting..." : "Submit"}
                     </button>
                   )}
                   <button
@@ -1470,7 +1497,12 @@ export default function ContentStudioPage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-96 overflow-y-auto">
               {assets.map((asset) => {
-                const alreadyAttached = (activeItem.assets || []).some((a) => a.id === asset.id);
+                const alreadyAttached = (activeItem.assets || []).some(
+                  (a) =>
+                    a.id === asset.id ||
+                    a.aiMetadata?.linkedFromAssetId === asset.id ||
+                    (asset.checksum && a.checksum === asset.checksum)
+                );
                 return (
                   <div key={asset.id} className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50 flex flex-col">
                     <AssetThumbnail asset={asset} heightClass="h-32" />

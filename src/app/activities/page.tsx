@@ -156,6 +156,9 @@ export default function ActivitiesPage() {
     const isInitialForBrand = loadedBrandRef.current !== brandId;
     if (manual) {
       setRefreshing(true);
+      setLoading(true);
+      setBanner("");
+      setError("");
     } else if (!silent && isInitialForBrand) {
       setLoading(true);
     }
@@ -190,6 +193,7 @@ export default function ActivitiesPage() {
       setAgents(agentRes.agents || []);
       setAuditLogs(auditRes.auditLogs || []);
       if (manual) {
+        await refreshWorkspace().catch(() => {});
         setBanner(`Activities and approvals refreshed at ${new Date().toLocaleTimeString()}.`);
       }
     } catch (err: any) {
@@ -198,7 +202,7 @@ export default function ActivitiesPage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [activeBrand?.id, setBrandPendingApprovals]);
+  }, [activeBrand?.id, refreshWorkspace, setBrandPendingApprovals]);
 
   useEffect(() => {
     loadAll(false, false);
@@ -425,9 +429,9 @@ export default function ActivitiesPage() {
       subtitle="Monitor specialist agent workflows, decide version-bound approvals, and govern skill improvements."
       actions={
         <button
+          type="button"
           onClick={() => {
             loadAll(true);
-            refreshWorkspace();
           }}
           disabled={refreshing}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 disabled:opacity-60 cursor-pointer"

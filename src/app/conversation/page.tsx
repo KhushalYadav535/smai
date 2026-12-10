@@ -78,10 +78,34 @@ export default function ConversationPage() {
   const [error, setError] = useState("");
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const threadMenuRef = useRef<HTMLDivElement | null>(null);
+  const activeConvIdRef = useRef<string | null>(null);
+  activeConvIdRef.current = activeConvId;
   const creatingConvPromiseRef = useRef<Promise<string> | null>(null);
   const sendingRef = useRef(false);
   const pendingSendKeyRef = useRef<{ convId: string; text: string; key: string } | null>(null);
   const summaryPollAttemptsRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    if (!threadMenuOpen) return;
+    function handleMenuKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setThreadMenuOpen(false);
+      }
+    }
+    function handleMenuOutsideClick(e: MouseEvent) {
+      if (threadMenuRef.current && !threadMenuRef.current.contains(e.target as Node)) {
+        setThreadMenuOpen(false);
+      }
+    }
+    document.addEventListener("keydown", handleMenuKeyDown);
+    document.addEventListener("mousedown", handleMenuOutsideClick);
+    return () => {
+      document.removeEventListener("keydown", handleMenuKeyDown);
+      document.removeEventListener("mousedown", handleMenuOutsideClick);
+    };
+  }, [threadMenuOpen]);
 
   const loadConversations = useCallback(async (brandIdOverride?: string, silent = false, statusOverride?: "ACTIVE" | "ARCHIVED") => {
     const targetBrandId = brandIdOverride || activeBrand?.id;
@@ -117,11 +141,14 @@ export default function ConversationPage() {
         conversation: { workflows?: WorkflowSummary[] };
         messages: MessageItem[];
       }>(`/conversations/${convId}/messages`);
+      if (activeConvIdRef.current !== convId) return null;
       setMessages(res.messages || []);
       setWorkflows(res.conversation?.workflows || []);
       return res.conversation?.workflows || [];
     } catch (err: any) {
-      setError(err?.message || "Failed to load conversation messages.");
+      if (activeConvIdRef.current === convId) {
+        setError(err?.message || "Failed to load conversation messages.");
+      }
       return null;
     }
   }, []);
@@ -129,6 +156,7 @@ export default function ConversationPage() {
   useEffect(() => {
     if (!activeBrand?.id) return;
     setConversations([]);
+    activeConvIdRef.current = null;
     setActiveConvId(null);
     setMessages([]);
     setWorkflows([]);
@@ -141,6 +169,9 @@ export default function ConversationPage() {
   useEffect(() => {
     if (activeConvId) {
       loadMessages(activeConvId);
+    } else {
+      setMessages([]);
+      setWorkflows([]);
     }
   }, [activeConvId, loadMessages]);
 
@@ -263,18 +294,18 @@ export default function ConversationPage() {
     setError("");
     const remaining = conversations.filter((c) => c.id !== convId);
     setConversations(remaining);
-    if (activeConvId === convId) {
+    if (activeConvIdRef.current === convId) {
       const nextActive = remaining[0]?.id || null;
+      activeConvIdRef.current = nextActive;
       setActiveConvId(nextActive);
-      if (!nextActive) {
-        setMessages([]);
-        setWorkflows([]);
-      }
+      setMessages([]);
+      setWorkflows([]);
     }
     try {
       await apiRequest(`/conversations/${convId}`, { method: "PATCH", body: { status: "ACTIVE" } });
       setThreadViewStatus("ACTIVE");
       await loadConversations(activeBrand?.id, false, "ACTIVE");
+      activeConvIdRef.current = convId;
       setActiveConvId(convId);
     } catch (err: any) {
       setError(err?.message || "Could not restore conversation.");
@@ -286,17 +317,16 @@ export default function ConversationPage() {
     setError("");
     const remaining = conversations.filter((c) => c.id !== convId);
     setConversations(remaining);
-    if (activeConvId === convId) {
+    if (activeConvIdRef.current === convId) {
       const nextActive = remaining[0]?.id || null;
+      activeConvIdRef.current = nextActive;
       setActiveConvId(nextActive);
-      if (!nextActive) {
-        setMessages([]);
-        setWorkflows([]);
-      }
+      setMessages([]);
+      setWorkflows([]);
     }
     try {
       await apiRequest(`/conversations/${convId}`, { method: "PATCH", body: { status: "ARCHIVED" } });
-      loadConversations(undefined, true);
+      await loadConversations(undefined, true);
     } catch (err: any) {
       setError(err?.message || "Could not archive conversation.");
       loadConversations(undefined, true);
@@ -307,17 +337,16 @@ export default function ConversationPage() {
     setError("");
     const remaining = conversations.filter((c) => c.id !== convId);
     setConversations(remaining);
-    if (activeConvId === convId) {
+    if (activeConvIdRef.current === convId) {
       const nextActive = remaining[0]?.id || null;
+      activeConvIdRef.current = nextActive;
       setActiveConvId(nextActive);
-      if (!nextActive) {
-        setMessages([]);
-        setWorkflows([]);
-      }
+      setMessages([]);
+      setWorkflows([]);
     }
     try {
       await apiRequest(`/conversations/${convId}`, { method: "DELETE" });
-      loadConversations(undefined, true);
+      await loadConversations(undefined, true);
     } catch (err: any) {
       setError(err?.message || "Could not delete conversation.");
       loadConversations(undefined, true);
@@ -330,6 +359,7 @@ export default function ConversationPage() {
     allowDuplicate = false,
     regenerateReplyOnly = false
   ) {
+    setThreadMenuOpen(false);
     if (!activeBrand || sending || sendingRef.current) return;
     const message = (textToSend ?? inputText).trim();
     if (!message) return;
@@ -444,7 +474,7 @@ export default function ConversationPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Conversation History Rail */}
-        <div className="lg:col-span-3 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs relative">
+        <div ref={threadMenuRef} className="lg:col-span-3 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs relative">
           <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500 truncate">
               {activeBrand?.name} {threadViewStatus === "ARCHIVED" ? "Archived" : "Threads"}
@@ -457,6 +487,8 @@ export default function ConversationPage() {
                 type="button"
                 onClick={() => setThreadMenuOpen((o) => !o)}
                 aria-label="Thread menu"
+                aria-expanded={threadMenuOpen}
+                aria-haspopup="menu"
                 title="Thread options"
                 className="p-1 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 transition-colors cursor-pointer"
               >
@@ -489,7 +521,7 @@ export default function ConversationPage() {
             </button>
           </div>
           {threadMenuOpen && (
-            <div className="absolute right-3 top-11 w-52 bg-white border border-slate-200 rounded-xl shadow-lg z-20 py-1 text-xs">
+            <div role="menu" aria-label="Thread options" className="absolute right-3 top-11 w-52 bg-white border border-slate-200 rounded-xl shadow-lg z-20 py-1 text-xs">
               <button
                 type="button"
                 onClick={handleNewConversation}

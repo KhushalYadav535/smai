@@ -351,6 +351,7 @@ export default function BrandsPage() {
     if (!activeBrand || !activeBusiness || !urlInput) return;
     setUploadingDoc(true);
     setError("");
+    setBanner("");
     try {
       const res = await apiRequest<{ document?: KnowledgeDocument }>("/knowledge/documents", {
         method: "POST",
@@ -360,7 +361,11 @@ export default function BrandsPage() {
         setDocuments((prev) => [res.document!, ...prev.filter((d) => d.id !== res.document!.id)]);
       }
       setUrlInput("");
-      setBanner("Reference URL processed. Review extracted facts before confirming.");
+      if (res.document?.extractionStatus === "FAILED") {
+        setError(res.document.errorMessage || "Unable to fetch or extract facts from that reference URL.");
+      } else {
+        setBanner("Reference URL processed. Review extracted facts before confirming.");
+      }
       await loadBrandWorkspace(true);
     } catch (err: any) {
       setError(err?.message || "URL ingestion failed.");
