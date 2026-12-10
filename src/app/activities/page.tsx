@@ -117,6 +117,9 @@ export default function ActivitiesPage() {
   const [deciding, setDeciding] = useState(false);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
+  const [removingProposalIds, setRemovingProposalIds] = useState<Record<string, boolean>>({});
+  const removingProposalRef = useRef<Record<string, boolean>>({});
+  const loadSeqRef = useRef(0);
   const [proposing, setProposing] = useState(false);
   const [evaluatingId, setEvaluatingId] = useState<string | null>(null);
   const [activatingId, setActivatingId] = useState<string | null>(null);
@@ -153,6 +156,7 @@ export default function ActivitiesPage() {
   const loadAll = useCallback(async (manual = false, silent = false) => {
     const brandId = activeBrand?.id;
     if (!brandId) return;
+    const reqSeq = ++loadSeqRef.current;
     const isInitialForBrand = loadedBrandRef.current !== brandId;
     if (manual) {
       setRefreshing(true);
@@ -175,6 +179,7 @@ export default function ActivitiesPage() {
         apiRequest<{ agents: any[] }>("/agents"),
         apiRequest<{ auditLogs: any[] }>(auditUrl),
       ]);
+      if (reqSeq !== loadSeqRef.current) return;
       const nextApprovals = appRes.approvals || [];
       setActivities(actRes.activities || []);
       setApprovals(nextApprovals);
@@ -396,11 +401,13 @@ export default function ActivitiesPage() {
   }
 
   async function withdrawSkillProposal(proposalId: string) {
-    if (withdrawingId) return;
-    setWithdrawingId(proposalId);
+    if (removingProposalRef.current[proposalId]) return;
+    removingProposalRef.current[proposalId] = true;
+    setRemovingProposalIds((prev) => ({ ...prev, [proposalId]: true }));
     setError("");
     try {
       await apiRequest(`/learning/proposals/${proposalId}`, { method: "DELETE" });
+      loadSeqRef.current += 1;
       setProposals((prev) => prev.filter((p) => p.id !== proposalId));
       setBanner("Skill improvement proposal removed.");
       loadAll(false, true);
@@ -408,7 +415,12 @@ export default function ActivitiesPage() {
     } catch (err: any) {
       setError(err?.message || "Failed to remove proposal.");
     } finally {
-      setWithdrawingId(null);
+      delete removingProposalRef.current[proposalId];
+      setRemovingProposalIds((prev) => {
+        const next = { ...prev };
+        delete next[proposalId];
+        return next;
+      });
     }
   }
 
@@ -766,12 +778,18 @@ export default function ActivitiesPage() {
                         </button>
                       )}
                       <button
+                        type="button"
                         onClick={() => withdrawSkillProposal(p.id)}
-                        disabled={withdrawingId === p.id}
+                        disabled={Boolean(removingProposalIds[p.id])}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                         title={p.status === "ACTIVATED" ? "Delete proposal record (keeps active skill version)" : "Withdraw or remove proposal"}
                       >
-                        <Trash2 className="h-3 w-3" /> Remove
+                        {removingProposalIds[p.id] ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3 w-3" />
+                        )}{" "}
+                        {removingProposalIds[p.id] ? "Removing..." : "Remove"}
                       </button>
                     </div>
                   </div>
