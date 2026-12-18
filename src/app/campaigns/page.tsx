@@ -30,11 +30,12 @@ interface CampaignVersion {
 interface CampaignRecord {
   id: string;
   name: string;
+  origin?: string;
   status: string;
   currentVersion: number;
   strategy?: { id: string; title: string; status: string } | null;
-  versions: CampaignVersion[];
-  _count?: { contentItems: number };
+  versions: Array<CampaignVersion & { needsReviewReason?: string }>;
+  _count?: { contentItems: number; contentPlans?: number };
 }
 
 export default function CampaignsPage() {
@@ -441,8 +442,14 @@ export default function CampaignsPage() {
                 <div>
                   <div className="flex items-center gap-2.5 flex-wrap">
                     <h2 className="text-lg font-bold text-slate-900">{activeCampaign.name}</h2>
+                    <StatusBadge status={activeCampaign.origin || "AGENCY_GENERATED"} />
                     <StatusBadge status={activeCampaign.status} />
                   </div>
+                  {activeCampaign.status === "NEEDS_REVIEW" && (
+                    <div className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                      <strong>Review Needed:</strong> {activeVersion.needsReviewReason || "Upstream strategy or source material changed — review brief and resubmit for approval."}
+                    </div>
+                  )}
                   {activeCampaign.strategy && (
                     <div className="text-xs text-slate-500 mt-1">
                       Linked Strategy:{" "}
@@ -462,7 +469,7 @@ export default function CampaignsPage() {
                       <Edit3 className="h-3.5 w-3.5" /> Edit Brief
                     </button>
                   )}
-                  {["IDEA", "BRIEF_DRAFT", "CHANGES_REQUESTED"].includes(activeCampaign.status) && (
+                  {["IDEA", "BRIEF_DRAFT", "CHANGES_REQUESTED", "NEEDS_REVIEW"].includes(activeCampaign.status) && (
                     <button
                       onClick={submitApproval}
                       disabled={submittingApproval}

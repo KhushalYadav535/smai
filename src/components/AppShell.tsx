@@ -151,11 +151,14 @@ export function AppShell({
       </nav>
 
       <div className="p-4 border-t border-slate-200 bg-slate-50/60 space-y-2.5">
-        <div className="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800">
+        <div
+          className="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800"
+          title="Every deliverable waits for your review before export or launch"
+        >
           <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
           <div className="text-[11px] leading-tight">
-            <span className="font-semibold block">Assist Mode Active</span>
-            <span className="text-emerald-700">Human approval gates enforced</span>
+            <span className="font-semibold block">Human Review On</span>
+            <span className="text-emerald-700">You approve work before launch</span>
           </div>
         </div>
         <div className="flex items-center justify-between px-1">
@@ -171,13 +174,15 @@ export function AppShell({
             <LogOut className="h-4 w-4" />
           </button>
         </div>
-        <div
-          className="px-1 text-[10px] text-slate-400 flex items-center justify-between"
-          title="Deployed UI and Backend API build commits"
-        >
-          <span>UI {UI_COMMIT}</span>
-          <span>API {apiCommit || "..."}</span>
-        </div>
+        {user.role === "ADMIN" && (
+          <div
+            className="px-1 text-[10px] text-slate-400 flex items-center justify-between"
+            title="Deployed UI and Backend API build commits"
+          >
+            <span>UI {UI_COMMIT}</span>
+            <span>API {apiCommit || "..."}</span>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -211,16 +216,6 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-2.5">
-            {counts.pendingApprovals > 0 && (
-              <Link
-                href="/activities?tab=approvals"
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold hover:bg-amber-100 transition-colors"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5 text-amber-600" />
-                {counts.pendingApprovals} Pending Approval{counts.pendingApprovals > 1 ? "s" : ""}
-              </Link>
-            )}
-
             <NotificationsPopover />
           </div>
         </header>

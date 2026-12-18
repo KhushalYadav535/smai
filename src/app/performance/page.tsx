@@ -445,6 +445,21 @@ export default function PerformancePage() {
             ))}
           </div>
 
+          {totals.impressions === 0 && (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong>No metrics imported yet:</strong> After recording live social posts in Content Studio, upload a CSV or enter manual post metrics here so reports stay grounded in real numbers.
+              </span>
+              <button
+                type="button"
+                onClick={() => setImportOpen(true)}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-semibold cursor-pointer"
+              >
+                Import Metrics
+              </button>
+            </div>
+          )}
+
           {/* Platform Breakdown Charts */}
           {platformChartRows.length > 0 && (
             <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">

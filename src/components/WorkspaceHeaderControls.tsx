@@ -452,6 +452,9 @@ export function NotificationsPopover() {
                 >
                   <div className="text-xs font-semibold text-slate-900">{n.title}</div>
                   <div className="text-xs text-slate-600 mt-0.5 line-clamp-2">{n.message}</div>
+                  {(n as any).reasonWhySent && (
+                    <div className="text-[10px] text-slate-400 mt-1">Why sent: {(n as any).reasonWhySent}</div>
+                  )}
                 </Link>
               ))
             )}

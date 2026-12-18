@@ -31,6 +31,9 @@ interface BrainFact {
   key: string;
   title: string;
   value: string;
+  origin?: string;
+  needsReview?: boolean;
+  needsReviewReason?: string;
   provenance: string;
   confidence?: number;
   sourceType: string;
@@ -44,6 +47,8 @@ interface BrainFact {
 interface KnowledgeDocument {
   id: string;
   title: string;
+  origin?: string;
+  version?: number;
   sourceType: string;
   extractionStatus: string;
   proposedFacts: any[];
@@ -154,6 +159,11 @@ export default function BrandsPage() {
   const savingPolicyRef = useRef(false);
   const [updatingMemberId, setUpdatingMemberId] = useState<string | null>(null);
   const [savingPermField, setSavingPermField] = useState<string | null>(null);
+  const [readiness, setReadiness] = useState<any | null>(null);
+  const [uploadOrigin, setUploadOrigin] = useState<"CLIENT_SUPPLIED" | "THIRD_PARTY_REFERENCE">("CLIENT_SUPPLIED");
+  const [replacingDocId, setReplacingDocId] = useState<string | null>(null);
+  const [confirmingPending, setConfirmingPending] = useState(false);
+  const [erasingBrandData, setErasingBrandData] = useState(false);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
   const permQueueRef = useRef<Record<string, Promise<void>>>({});
@@ -204,7 +214,7 @@ export default function BrandsPage() {
     if (!brandId) return;
     if (!silent) setLoading(true);
     try {
-      const [brainRes, socialRes] = await Promise.all([
+      const [brainRes, socialRes, readyRes] = await Promise.all([
         apiRequest<{
           allFacts: BrainFact[];
           documents: KnowledgeDocument[];
@@ -214,6 +224,7 @@ export default function BrandsPage() {
         apiRequest<{ accounts: any[]; platformOAuthConfigured: any }>(
           `/brands/${brandId}/social-accounts`
         ),
+        apiRequest<{ readiness: any }>(`/brands/${brandId}/readiness`).catch(() => ({ readiness: null })),
       ]);
       setFacts(brainRes.allFacts || []);
       setDocuments(brainRes.documents || []);
@@ -222,6 +233,7 @@ export default function BrandsPage() {
       setResearchJobs(brainRes.researchJobs || []);
       setSocialAccounts(socialRes.accounts || []);
       setOauthStatus(socialRes.platformOAuthConfigured || null);
+      setReadiness(readyRes?.readiness || null);
       if (tab === "team" || tab === "org") {
         loadAdminData();
       }
@@ -355,6 +367,7 @@ export default function BrandsPage() {
       fd.append("businessId", activeBusiness.id);
       fd.append("brandId", activeBrand.id);
       fd.append("title", file.name);
+      fd.append("origin", uploadOrigin);
       const res = await apiRequest<{ document?: KnowledgeDocument }>("/knowledge/documents", {
         method: "POST",
         body: fd,
@@ -383,7 +396,7 @@ export default function BrandsPage() {
     try {
       const res = await apiRequest<{ document?: KnowledgeDocument }>("/knowledge/documents", {
         method: "POST",
-        body: { businessId: activeBusiness.id, brandId: activeBrand.id, url: urlInput },
+        body: { businessId: activeBusiness.id, brandId: activeBrand.id, url: urlInput, origin: uploadOrigin },
       });
       if (res.document) {
         setDocuments((prev) => [res.document!, ...prev.filter((d) => d.id !== res.document!.id)]);
@@ -424,6 +437,48 @@ export default function BrandsPage() {
     } finally {
       confirmingDocRef.current = null;
       setConfirmingDocId(null);
+    }
+  }
+
+  async function handleReplaceDoc(docId: string, e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setReplacingDocId(docId);
+    setError("");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("title", file.name);
+      await apiRequest(`/knowledge/documents/${docId}/replace`, {
+        method: "POST",
+        body: fd,
+        isFormData: true,
+      });
+      setBanner(`Replaced document with "${file.name}" and flagged dependent items for review.`);
+      await loadBrandWorkspace(true);
+    } catch (err: any) {
+      setError(err?.message || "Document replacement failed.");
+    } finally {
+      setReplacingDocId(null);
+      e.target.value = "";
+    }
+  }
+
+  async function confirmAllPendingFacts() {
+    if (!activeBrand || confirmingPending) return;
+    setConfirmingPending(true);
+    setError("");
+    try {
+      const res = await apiRequest<{ confirmedCount: number }>("/brain/confirm-pending", {
+        method: "POST",
+        body: { brandId: activeBrand.id },
+      });
+      setBanner(`Confirmed ${res.confirmedCount} pending Brand Brain note(s).`);
+      await loadBrandWorkspace(true);
+    } catch (err: any) {
+      setError(err?.message || "Failed to confirm pending facts.");
+    } finally {
+      setConfirmingPending(false);
     }
   }
 
@@ -784,11 +839,29 @@ export default function BrandsPage() {
 
   async function purgeExpiredArchives() {
     try {
-      const res = await apiRequest<{ purgedArchivedConversations: number }>("/tenant/retention/purge", { method: "POST" });
-      setBanner(`Purged ${res.purgedArchivedConversations} expired archived conversation(s).`);
+      const res = await apiRequest<{ purgedArchivedConversations: number; erasedDocuments?: number; erasedAssets?: number }>("/tenant/retention/purge", { method: "POST" });
+      setBanner(`Purged ${res.purgedArchivedConversations} conversation(s), ${res.erasedDocuments || 0} doc(s), and ${res.erasedAssets || 0} asset(s).`);
       await loadAdminData();
     } catch (err: any) {
       setError(err?.message || "Purge failed.");
+    }
+  }
+
+  async function eraseActiveBrandFiles() {
+    if (!activeBrand || erasingBrandData) return;
+    setErasingBrandData(true);
+    setError("");
+    try {
+      const res = await apiRequest<{ deletedDocuments: number; deletedAssets: number }>(
+        `/tenant/retention/erase-brand/${activeBrand.id}`,
+        { method: "DELETE" }
+      );
+      setBanner(`Permanently erased ${res.deletedDocuments} document(s) and ${res.deletedAssets} creative file(s) for ${activeBrand.name}.`);
+      await Promise.all([loadBrandWorkspace(true), loadAdminData()]);
+    } catch (err: any) {
+      setError(err?.message || "Brand data erasure failed.");
+    } finally {
+      setErasingBrandData(false);
     }
   }
 
@@ -994,6 +1067,47 @@ export default function BrandsPage() {
         </div>
       ) : tab === "brain" ? (
         <div className="space-y-4">
+          {readiness && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">Onboarding Readiness Gates</h2>
+                  <p className="text-xs text-slate-500">
+                    Minimum verified inputs required before your AI Agency Manager starts each stage.
+                  </p>
+                </div>
+                {readiness.pendingConfirmationCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={confirmAllPendingFacts}
+                    disabled={confirmingPending}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {confirmingPending ? "Confirming..." : `Confirm ${readiness.pendingConfirmationCount} Pending Note(s)`}
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+                {Object.entries(readiness.gates || {}).map(([key, g]: [string, any]) => (
+                  <div
+                    key={key}
+                    className={`p-2.5 rounded-xl border ${
+                      g.ready ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-amber-50 border-amber-200 text-amber-800"
+                    }`}
+                  >
+                    <div className="font-bold uppercase text-[10px]">{key}</div>
+                    <div className="font-semibold mt-0.5">{g.ready ? "Ready" : "Missing input"}</div>
+                  </div>
+                ))}
+              </div>
+              {readiness.nextQuestions?.length > 0 && (
+                <div className="text-xs text-amber-800 bg-amber-50/70 border border-amber-200 rounded-xl p-3">
+                  <strong>Next to unlock stages:</strong> {readiness.nextQuestions[0]}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-slate-900">
@@ -1049,6 +1163,8 @@ export default function BrandsPage() {
                     >
                       <Trash2 className="h-3 w-3" /> Delete
                     </button>
+                    <StatusBadge status={f.origin || "CLIENT_SUPPLIED"} />
+                    {f.needsReview && <StatusBadge status="NEEDS_REVIEW" />}
                     <StatusBadge status={f.provenance} />
                   </div>
                 </div>
@@ -1102,6 +1218,22 @@ export default function BrandsPage() {
         </div>
       ) : tab === "knowledge" ? (
         <div className="space-y-5">
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div>
+              <div className="font-bold text-slate-900">Source Ownership Classification</div>
+              <div className="text-slate-500">
+                Third-party or competitor references stay quarantined as reference material and never enter Brand Brain truth.
+              </div>
+            </div>
+            <select
+              value={uploadOrigin}
+              onChange={(e) => setUploadOrigin(e.target.value as any)}
+              className="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold text-slate-800"
+            >
+              <option value="CLIENT_SUPPLIED">My Brand Material (You uploaded)</option>
+              <option value="THIRD_PARTY_REFERENCE">Third-Party / Competitor Reference</option>
+            </select>
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
               <h3 className="text-sm font-bold text-slate-900">Upload Brand Document</h3>
@@ -1158,7 +1290,18 @@ export default function BrandsPage() {
                     <span className="font-bold text-sm text-slate-900">{doc.title}</span>
                   </div>
                   <div className="flex items-center gap-2">
+                    <StatusBadge status={doc.origin || "CLIENT_SUPPLIED"} />
                     <StatusBadge status={doc.extractionStatus} />
+                    <label className="inline-flex items-center gap-1 px-2 py-1 rounded border border-indigo-200 bg-indigo-50 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer">
+                      {replacingDocId === doc.id ? "Replacing..." : "Replace"}
+                      <input
+                        type="file"
+                        accept=".pdf,.txt,.md,.csv,.json"
+                        className="hidden"
+                        onChange={(e) => handleReplaceDoc(doc.id, e)}
+                        disabled={replacingDocId === doc.id}
+                      />
+                    </label>
                     <button
                       onClick={() => deleteDocument(doc.id)}
                       disabled={isDeleting(doc.id)}
@@ -1184,7 +1327,7 @@ export default function BrandsPage() {
                         </div>
                       ))}
                     </div>
-                    {doc.extractionStatus !== "CONFIRMED" && (
+                    {doc.extractionStatus !== "CONFIRMED" && doc.origin !== "THIRD_PARTY_REFERENCE" && (
                       <button
                         type="button"
                         disabled={confirmingDocId === doc.id}
@@ -1625,7 +1768,7 @@ export default function BrandsPage() {
                       />
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <button
                       type="submit"
                       disabled={savingPolicy}
@@ -1633,15 +1776,27 @@ export default function BrandsPage() {
                     >
                       {savingPolicy ? "Saving..." : "Save Policy"}
                     </button>
-                    {retentionInfo && (
-                      <button
-                        type="button"
-                        onClick={purgeExpiredArchives}
-                        className="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold cursor-pointer"
-                      >
-                        Purge Expired ({retentionInfo.expiredArchivedConversations})
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {retentionInfo && (
+                        <button
+                          type="button"
+                          onClick={purgeExpiredArchives}
+                          className="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold cursor-pointer"
+                        >
+                          Purge Expired ({retentionInfo.expiredArchivedConversations})
+                        </button>
+                      )}
+                      {activeBrand && (
+                        <button
+                          type="button"
+                          onClick={eraseActiveBrandFiles}
+                          disabled={erasingBrandData}
+                          className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                        >
+                          {erasingBrandData ? "Erasing..." : `Erase Files for ${activeBrand.name}`}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </form>
               </div>

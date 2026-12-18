@@ -39,6 +39,10 @@ interface ActivityWorkflow {
   objective: string;
   intent: string;
   status: string;
+  workflowStage?: string;
+  isPaused?: boolean;
+  pauseReason?: string;
+  waitingDecision?: any;
   progressPct: number;
   currentStep?: string;
   nextAction?: string;
@@ -99,6 +103,9 @@ export default function ActivitiesPage() {
   auditScopeRef.current = auditScope;
   const [filter, setFilter] = useState("ALL");
   const [activities, setActivities] = useState<ActivityWorkflow[]>([]);
+  const [standaloneEvents, setStandaloneEvents] = useState<Array<{ id: string; title: string; detail?: string; createdAt: string }>>([]);
+  const [channelSelectionByWf, setChannelSelectionByWf] = useState<Record<string, string[]>>({});
+  const [runningScheduler, setRunningScheduler] = useState(false);
   const [approvals, setApprovals] = useState<ApprovalItem[]>([]);
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [proposals, setProposals] = useState<ProposalItem[]>([]);
@@ -177,7 +184,7 @@ export default function ActivitiesPage() {
           ? "/audit-logs?scope=tenant"
           : `/audit-logs?brandId=${brandId}`;
       const [actRes, appRes, skillRes, propRes, agentRes, auditRes] = await Promise.all([
-        apiRequest<{ activities: ActivityWorkflow[] }>(`/activities?brandId=${brandId}`),
+        apiRequest<{ activities: ActivityWorkflow[]; activityEvents?: any[] }>(`/activities?brandId=${brandId}`),
         apiRequest<{ approvals: ApprovalItem[] }>(`/approvals?brandId=${brandId}`),
         apiRequest<{ skills: SkillItem[] }>(`/skills?brandId=${brandId}`),
         apiRequest<{ proposals: ProposalItem[] }>(`/learning/proposals?brandId=${brandId}`),
@@ -187,6 +194,7 @@ export default function ActivitiesPage() {
       if (reqSeq !== loadSeqRef.current) return;
       const nextApprovals = appRes.approvals || [];
       setActivities(actRes.activities || []);
+      setStandaloneEvents(actRes.activityEvents || []);
       setApprovals(nextApprovals);
       setBrandPendingApprovals(
         brandId,
@@ -308,6 +316,52 @@ export default function ActivitiesPage() {
       await loadAll();
     } catch (err: any) {
       setError(err?.message || "Cancel failed.");
+    }
+  }
+
+  async function pauseWorkflow(id: string) {
+    setError("");
+    try {
+      await apiRequest(`/activities/${id}/pause`, { method: "POST", body: { reason: "Paused by user." } });
+      setBanner("Workflow chain paused cleanly.");
+      await loadAll();
+    } catch (err: any) {
+      setError(err?.message || "Pause failed.");
+    }
+  }
+
+  async function resumeWorkflow(id: string, explicitChannels?: string[]) {
+    setError("");
+    try {
+      await apiRequest(`/activities/${id}/resume`, {
+        method: "POST",
+        body: explicitChannels?.length ? { channels: explicitChannels } : {},
+      });
+      setBanner("Workflow resumed and queued for execution.");
+      setTimeout(() => loadAll(false, true), 1200);
+      await loadAll();
+    } catch (err: any) {
+      setError(err?.message || "Resume failed.");
+    }
+  }
+
+  async function triggerSchedulerNow() {
+    if (runningScheduler) return;
+    setRunningScheduler(true);
+    setError("");
+    try {
+      const res = await apiRequest<{ reconciliation?: { recoveredCount?: number } }>("/tenant/scheduler/run", {
+        method: "POST",
+        body: { respectQuietHours: false },
+      });
+      const rec = res?.reconciliation?.recoveredCount ?? 0;
+      setBanner(`Scheduled checks and reconciliation finished (${rec} missing stage(s) recovered).`);
+      await loadAll(false, true);
+      refreshWorkspace().catch(() => {});
+    } catch (err: any) {
+      setError(err?.message || "Could not run scheduled checks.");
+    } finally {
+      setRunningScheduler(false);
     }
   }
 
@@ -445,17 +499,30 @@ export default function ActivitiesPage() {
       title="Agency Activities & Governance"
       subtitle="Monitor specialist agent workflows, decide version-bound approvals, and govern skill improvements."
       actions={
-        <button
-          type="button"
-          onClick={() => {
-            loadAll(true);
-          }}
-          disabled={refreshing || !activeBrand?.id}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 disabled:opacity-60 cursor-pointer"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-          {refreshing ? "Refreshing..." : "Refresh"}
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          {["OWNER", "ADMIN", "OPERATOR"].includes(currentUser?.role || "") && (
+            <button
+              type="button"
+              onClick={triggerSchedulerNow}
+              disabled={runningScheduler || !activeBrand?.id}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 disabled:opacity-60 cursor-pointer"
+            >
+              {runningScheduler ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+              Run Scheduled Checks
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              loadAll(true);
+            }}
+            disabled={refreshing || !activeBrand?.id}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 disabled:opacity-60 cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+            {refreshing ? "Refreshing..." : "Refresh"}
+          </button>
+        </div>
       }
     >
       <div className="flex flex-wrap gap-2 mb-5 border-b border-slate-200 pb-3">
@@ -565,7 +632,23 @@ export default function ActivitiesPage() {
                         Retry Failed Step
                       </button>
                     )}
-                    {["CREATED", "READY", "RUNNING"].includes(act.status) && (
+                    {["CREATED", "READY", "RUNNING"].includes(act.status) && !act.isPaused && (
+                      <button
+                        onClick={() => pauseWorkflow(act.id)}
+                        className="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 text-xs font-semibold cursor-pointer"
+                      >
+                        Pause Chain
+                      </button>
+                    )}
+                    {(act.isPaused || (act.status === "WAITING_FOR_USER" && act.waitingDecision?.reason !== "MISSING_CHANNELS")) && (
+                      <button
+                        onClick={() => resumeWorkflow(act.id)}
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Resume Chain
+                      </button>
+                    )}
+                    {["CREATED", "READY", "RUNNING", "WAITING_FOR_USER"].includes(act.status) && (
                       <button
                         onClick={() => cancelWorkflow(act.id)}
                         className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold cursor-pointer"
@@ -575,6 +658,45 @@ export default function ActivitiesPage() {
                     )}
                   </div>
                 </div>
+
+                {act.waitingDecision?.reason === "MISSING_CHANNELS" && (
+                  <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs space-y-2">
+                    <div className="font-bold text-amber-900">{act.waitingDecision.prompt}</div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {["LINKEDIN", "INSTAGRAM", "FACEBOOK", "X"].map((ch) => {
+                        const selected = (channelSelectionByWf[act.id] || []).includes(ch);
+                        return (
+                          <button
+                            key={ch}
+                            type="button"
+                            onClick={() =>
+                              setChannelSelectionByWf((prev) => {
+                                const cur = prev[act.id] || [];
+                                return {
+                                  ...prev,
+                                  [act.id]: cur.includes(ch) ? cur.filter((c) => c !== ch) : [...cur, ch],
+                                };
+                              })
+                            }
+                            className={`px-2.5 py-1 rounded-lg font-semibold border cursor-pointer ${
+                              selected ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-700 border-slate-300"
+                            }`}
+                          >
+                            {ch}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => resumeWorkflow(act.id, channelSelectionByWf[act.id] || [])}
+                        disabled={!(channelSelectionByWf[act.id] || []).length}
+                        className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-50 cursor-pointer"
+                      >
+                        Confirm Channels &amp; Resume
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Progress bar */}
                 <div className="space-y-1">

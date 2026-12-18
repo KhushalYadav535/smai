@@ -45,6 +45,7 @@ interface StrategyVersion {
 interface StrategyRecord {
   id: string;
   title: string;
+  origin?: string;
   status: string;
   currentVersion: number;
   versions: StrategyVersion[];
@@ -325,6 +326,41 @@ export default function StrategyPage() {
     }
   }
 
+  async function adoptPositioningToBrain() {
+    if (!activeStrategy || !activeVersion?.positioning || !activeBrand) return;
+    setError("");
+    try {
+      await apiRequest("/brain/adopt-artifact", {
+        method: "POST",
+        body: {
+          brandId: activeBrand.id,
+          objectType: "STRATEGY",
+          objectId: activeStrategy.id,
+          objectVersion: activeVersion.version,
+          phrase: activeVersion.positioning,
+          title: `Adopted positioning from Strategy v${activeVersion.version}`,
+        },
+      });
+      setBanner("Adopted positioning line into Brand Brain (marked as agency-generated and confirmed by you).");
+    } catch (err: any) {
+      setError(err?.message || "Failed to adopt phrase.");
+    }
+  }
+
+  async function confirmAssumptionToBrain(assumptionIndex: number) {
+    if (!activeStrategy) return;
+    setError("");
+    try {
+      await apiRequest(`/strategies/${activeStrategy.id}/confirm-assumption`, {
+        method: "POST",
+        body: { assumptionIndex },
+      });
+      setBanner(`Confirmed assumption #${assumptionIndex + 1} into Brand Brain.`);
+    } catch (err: any) {
+      setError(err?.message || "Failed to confirm assumption.");
+    }
+  }
+
   async function submitFeedback(e: React.FormEvent) {
     e.preventDefault();
     if (!activeBrand || !activeStrategy || submittingFeedbackRef.current) return;
@@ -450,6 +486,7 @@ export default function StrategyPage() {
                 <div>
                   <div className="flex items-center gap-2.5 flex-wrap">
                     <h2 className="text-lg font-bold text-slate-900">{activeVersionTitle}</h2>
+                    <StatusBadge status={activeStrategy.origin || "AGENCY_GENERATED"} />
                     <StatusBadge status={activeVersion.status} />
                   </div>
                   <div className="flex items-center gap-2 mt-2">
@@ -647,9 +684,18 @@ export default function StrategyPage() {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                        Positioning
-                      </h4>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                          Positioning
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={adoptPositioningToBrain}
+                          className="text-[11px] font-semibold text-indigo-600 hover:underline cursor-pointer"
+                        >
+                          Adopt to Brand Brain
+                        </button>
+                      </div>
                       <p className="text-slate-800">{activeVersion.positioning}</p>
                     </div>
                     <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
@@ -718,13 +764,22 @@ export default function StrategyPage() {
                       </ul>
                     </div>
                     <div>
-                      <h4 className="font-bold text-slate-700 mb-1">Assumptions & Risks</h4>
-                      <ul className="list-disc list-inside text-amber-800 space-y-0.5">
+                      <h4 className="font-bold text-slate-700 mb-1">Assumptions &amp; Risks</h4>
+                      <ul className="space-y-1 text-amber-800">
                         {(activeVersion.assumptions || []).map((a, i) => (
-                          <li key={i}>Assumption: {a}</li>
+                          <li key={i} className="flex items-center justify-between gap-2">
+                            <span>• Assumption: {a}</span>
+                            <button
+                              type="button"
+                              onClick={() => confirmAssumptionToBrain(i)}
+                              className="shrink-0 px-2 py-0.5 rounded border border-amber-300 bg-amber-50 hover:bg-amber-100 text-[10px] font-semibold text-amber-900 cursor-pointer"
+                            >
+                              Confirm to Brain
+                            </button>
+                          </li>
                         ))}
                         {(activeVersion.risks || []).map((r, i) => (
-                          <li key={i}>Risk: {r}</li>
+                          <li key={i}>• Risk: {r}</li>
                         ))}
                       </ul>
                     </div>

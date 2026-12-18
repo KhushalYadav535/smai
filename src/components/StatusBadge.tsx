@@ -34,6 +34,12 @@ const STYLE_MAP: Record<string, string> = {
   DRAFTED: "bg-indigo-50 text-indigo-700 border-indigo-200",
   REVIEWED: "bg-emerald-50 text-emerald-700 border-emerald-200",
 
+  NEEDS_REVIEW: "bg-amber-50 text-amber-800 border-amber-300",
+  PLANNED: "bg-slate-100 text-slate-700 border-slate-200",
+  CLIENT_SUPPLIED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  THIRD_PARTY_REFERENCE: "bg-slate-100 text-slate-700 border-slate-300",
+  AGENCY_GENERATED: "bg-violet-50 text-violet-700 border-violet-200",
+
   CHANGES_REQUESTED: "bg-orange-50 text-orange-700 border-orange-200",
   WARN: "bg-amber-50 text-amber-700 border-amber-200",
   MEDIUM: "bg-amber-50 text-amber-700 border-amber-200",
@@ -53,14 +59,22 @@ const STYLE_MAP: Record<string, string> = {
   ROLLED_BACK: "bg-slate-100 text-slate-600 border-slate-200",
 };
 
-export function StatusBadge({ status, className = "" }: { status: string; className?: string }) {
+const FRIENDLY_LABELS: Record<string, string> = {
+  CLIENT_SUPPLIED: "You uploaded",
+  THIRD_PARTY_REFERENCE: "Reference material",
+  AGENCY_GENERATED: "Prepared by your agency",
+  NEEDS_REVIEW: "NEEDS REVIEW",
+};
+
+export function StatusBadge({ status, label, className = "" }: { status: string; label?: string; className?: string }) {
   const key = String(status || "").toUpperCase();
   const colors = STYLE_MAP[key] || "bg-slate-100 text-slate-700 border-slate-200";
+  const text = label || FRIENDLY_LABELS[key] || key.replace(/_/g, " ");
   return (
     <span
       className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${colors} ${className}`}
     >
-      {key.replace(/_/g, " ")}
+      {text}
     </span>
   );
 }

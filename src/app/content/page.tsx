@@ -233,12 +233,16 @@ interface ContentItem {
   id: string;
   topic: string;
   objective: string;
+  origin?: string;
+  needsReviewReason?: string;
   contentType: string;
   platforms: string[];
   status: string;
   currentVersion: number;
   scheduledFor?: string | null;
   campaign?: { id: string; name: string } | null;
+  contentPlan?: { id: string; title: string } | null;
+  postRecords?: Array<{ id: string; platform: string; postedAt: string; postUrl?: string; notes?: string }>;
   versions: ContentVersion[];
   assets: CreativeAsset[];
 }
@@ -297,6 +301,11 @@ export default function ContentStudioPage() {
   const [exportPreview, setExportPreview] = useState<any>(null);
   const [assetPickerOpen, setAssetPickerOpen] = useState(false);
   const [attachingAssetId, setAttachingAssetId] = useState<string | null>(null);
+  const [recordingPostItem, setRecordingPostItem] = useState<any | null>(null);
+  const [postRecordForm, setPostRecordForm] = useState({ platform: "LINKEDIN", postUrl: "", notes: "" });
+  const [recordingPost, setRecordingPost] = useState(false);
+  const [submittingPlanId, setSubmittingPlanId] = useState<string | null>(null);
+  const [batchApprovingPlanId, setBatchApprovingPlanId] = useState<string | null>(null);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
   const autoSyncPrefRef = useRef<Record<string, boolean>>({});
@@ -568,6 +577,66 @@ export default function ContentStudioPage() {
       loadContent(true);
     } finally {
       markDeleting(planId, false);
+    }
+  }
+
+  async function submitPlanForApproval(planId: string) {
+    if (submittingPlanId) return;
+    setSubmittingPlanId(planId);
+    setError("");
+    try {
+      await apiRequest(`/content-plans/${planId}/submit`, { method: "POST" });
+      setBanner("Content plan submitted for human review & approval.");
+      await loadContent(true);
+      refreshWorkspace().catch(() => {});
+    } catch (err: any) {
+      setError(err?.message || "Could not submit content plan.");
+    } finally {
+      setSubmittingPlanId(null);
+    }
+  }
+
+  async function batchApprovePlanContent(planId: string) {
+    if (!activeBrand || batchApprovingPlanId) return;
+    setBatchApprovingPlanId(planId);
+    setError("");
+    try {
+      const res = await apiRequest<{ decidedCount: number }>(`/brands/${activeBrand.id}/content/approve-batch`, {
+        method: "POST",
+        body: { contentPlanId: planId, comments: "Batch approved from Content Plans." },
+      });
+      setBanner(`Approved ${res.decidedCount} pending content item(s) for manual export.`);
+      await loadContent(true);
+      refreshWorkspace().catch(() => {});
+    } catch (err: any) {
+      setError(err?.message || "Batch approval failed.");
+    } finally {
+      setBatchApprovingPlanId(null);
+    }
+  }
+
+  async function submitRecordPosted(e: React.FormEvent) {
+    e.preventDefault();
+    if (!recordingPostItem || recordingPost) return;
+    setRecordingPost(true);
+    setError("");
+    try {
+      await apiRequest(`/content/${recordingPostItem.id}/record-posted`, {
+        method: "POST",
+        body: {
+          platform: postRecordForm.platform,
+          postUrl: postRecordForm.postUrl || null,
+          notes: postRecordForm.notes || null,
+        },
+      });
+      setBanner(`Recorded "${recordingPostItem.topic}" as posted on ${postRecordForm.platform}.`);
+      setRecordingPostItem(null);
+      setPostRecordForm({ platform: "LINKEDIN", postUrl: "", notes: "" });
+      await loadContent(true);
+    } catch (err: any) {
+      setError(err?.message || "Could not record live post.");
+    } finally {
+      setRecordingPost(false);
     }
   }
 
@@ -924,8 +993,29 @@ export default function ContentStudioPage() {
                       <h3 className="text-base font-bold text-slate-900">{plan.title}</h3>
                       <p className="text-xs text-slate-500">Cadence: {plan.cadencePerWeek} posts/week • {plan.rationale}</p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <StatusBadge status={plan.origin || "AGENCY_GENERATED"} />
                       <StatusBadge status={plan.status} />
+                      {["DRAFT", "CHANGES_REQUESTED", "NEEDS_REVIEW"].includes(plan.status) && (
+                        <button
+                          type="button"
+                          onClick={() => submitPlanForApproval(plan.id)}
+                          disabled={submittingPlanId === plan.id}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                        >
+                          {submittingPlanId === plan.id ? "Submitting..." : "Submit Plan for Approval"}
+                        </button>
+                      )}
+                      {plan.status === "APPROVED" && (
+                        <button
+                          type="button"
+                          onClick={() => batchApprovePlanContent(plan.id)}
+                          disabled={batchApprovingPlanId === plan.id}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                        >
+                          {batchApprovingPlanId === plan.id ? "Approving..." : "Batch Approve Drafted Posts"}
+                        </button>
+                      )}
                       <button
                         onClick={() => deleteContentPlan(plan.id)}
                         disabled={isDeleting(plan.id)}
@@ -935,8 +1025,13 @@ export default function ContentStudioPage() {
                       </button>
                     </div>
                   </div>
+                  {plan.status === "NEEDS_REVIEW" && plan.needsReviewReason && (
+                    <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                      <strong>Review Needed:</strong> {plan.needsReviewReason}
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                    {(plan.calendarItems || []).map((slot: any, idx: number) => (
+                    {(plan.slots?.length ? plan.slots : plan.calendarItems || []).map((slot: any, idx: number) => (
                       <div key={idx} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 text-xs flex items-start justify-between gap-2">
                         <div>
                           <div className="font-bold text-slate-900">{slot.dayLabel} • {slot.platform}</div>
@@ -1059,8 +1154,23 @@ export default function ContentStudioPage() {
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <h2 className="text-lg font-bold text-slate-900">{activeItem.topic}</h2>
+                    <StatusBadge status={activeItem.origin || "AGENCY_GENERATED"} />
                     <StatusBadge status={activeVersion.status} />
                   </div>
+                  {activeItem.status === "NEEDS_REVIEW" && (
+                    <div className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                      <strong>Review Needed:</strong> {activeItem.needsReviewReason || "Upstream strategy, campaign, or calendar changed — review copy and resubmit."}
+                    </div>
+                  )}
+                  {Array.isArray(activeItem.postRecords) && activeItem.postRecords.length > 0 && (
+                    <div className="mt-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+                      <strong>Recorded Posted ({activeItem.postRecords.length}):</strong>{" "}
+                      {activeItem.postRecords
+                        .slice(0, 3)
+                        .map((pr) => `${pr.platform} (${new Date(pr.postedAt).toLocaleDateString()})`)
+                        .join(" • ")}
+                    </div>
+                  )}
                   <div className="flex items-center gap-2 mt-2">
                     <span className="text-xs text-slate-500">Version:</span>
                     {activeItem.versions.map((v) => (
@@ -1131,7 +1241,7 @@ export default function ContentStudioPage() {
                       ? "Edit Draft"
                       : "Edit (New Draft Version)"}
                   </button>
-                  {["DRAFT", "CHANGES_REQUESTED"].includes(activeItem.status) && (
+                  {["DRAFT", "CHANGES_REQUESTED", "NEEDS_REVIEW"].includes(activeItem.status) && (
                     <button
                       type="button"
                       onClick={submitApproval}
@@ -1140,6 +1250,22 @@ export default function ContentStudioPage() {
                     >
                       {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}{" "}
                       {submitting ? "Submitting..." : "Submit"}
+                    </button>
+                  )}
+                  {["APPROVED", "READY"].includes(activeItem.status) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPostRecordForm({
+                          platform: (activeItem.platforms || ["LINKEDIN"])[0] || "LINKEDIN",
+                          postUrl: "",
+                          notes: "",
+                        });
+                        setRecordingPostItem(activeItem);
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Record What Was Posted
                     </button>
                   )}
                   <button
@@ -1578,6 +1704,69 @@ export default function ContentStudioPage() {
               })}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Record What Was Posted Modal (FR-SC-10) */}
+      {recordingPostItem && (
+        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+          <form
+            onSubmit={submitRecordPosted}
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 shadow-xl space-y-4 text-xs"
+          >
+            <h3 className="text-base font-bold text-slate-900">Record What Was Posted</h3>
+            <p className="text-slate-500">
+              Log the live channel and post link after manual publishing so monthly metrics checks stay accurate.
+            </p>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Channel</label>
+              <select
+                value={postRecordForm.platform}
+                onChange={(e) => setPostRecordForm({ ...postRecordForm, platform: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300"
+              >
+                {(recordingPostItem.platforms?.length ? recordingPostItem.platforms : ["LINKEDIN", "INSTAGRAM", "FACEBOOK", "X"]).map((p: string) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Live Post URL (optional)</label>
+              <input
+                type="url"
+                value={postRecordForm.postUrl}
+                onChange={(e) => setPostRecordForm({ ...postRecordForm, postUrl: e.target.value })}
+                placeholder="https://www.linkedin.com/feed/update/..."
+                className="w-full px-3 py-2 rounded-lg border border-slate-300"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Notes (optional)</label>
+              <textarea
+                rows={2}
+                value={postRecordForm.notes}
+                onChange={(e) => setPostRecordForm({ ...postRecordForm, notes: e.target.value })}
+                placeholder="Boosted post or audience tag note..."
+                className="w-full px-3 py-2 rounded-lg border border-slate-300"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRecordingPostItem(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 text-slate-600 font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={recordingPost}
+                className="px-4 py-2 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {recordingPost ? "Saving..." : "Save Live Record"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

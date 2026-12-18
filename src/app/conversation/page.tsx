@@ -94,11 +94,17 @@ interface BriefingCard {
   workspaceLabel: string;
 }
 
+const SHOW_VOICE_INPUT = false;
+
 interface AgencyBriefing {
   brand: { id: string; name: string; businessId: string; businessName: string };
   userFirstName: string;
   subtitle: string;
   needsOnboarding: boolean;
+  workingOnAndNext?: {
+    currentWorking?: { id: string; title: string; status: string; isPaused?: boolean } | null;
+    nextStep?: string;
+  };
   cards: BriefingCard[];
   memorySnapshot: {
     confirmedFactsCount: number;
@@ -1103,7 +1109,7 @@ export default function ConversationPage() {
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-xs font-semibold text-slate-800 truncate">{user.name}</div>
-            <div className="text-[10px] text-slate-500 truncate">{user.role} · Assist Mode</div>
+            <div className="text-[10px] text-slate-500 truncate">{user.role} · Human Review On</div>
           </div>
           <button
             onClick={logout}
@@ -1112,13 +1118,6 @@ export default function ConversationPage() {
           >
             <LogOut className="h-3.5 w-3.5" />
           </button>
-        </div>
-        <div
-          className="text-[10px] text-slate-400 flex items-center justify-between"
-          title="Deployed UI and Backend API build commits"
-        >
-          <span>UI {UI_COMMIT}</span>
-          <span>API {apiCommit || "..."}</span>
         </div>
       </div>
     </div>
@@ -1178,73 +1177,60 @@ export default function ConversationPage() {
               </button>
             )}
 
-            {/* Quick Workspace Popover */}
-            <div className="relative" ref={workspaceMenuRef}>
-              <button
-                type="button"
-                onClick={() => setWorkspaceOpen((o) => !o)}
-                aria-expanded={workspaceOpen}
-                aria-haspopup="menu"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-violet-200 bg-violet-50/40 hover:bg-violet-50 text-violet-700 text-xs font-semibold transition-colors cursor-pointer"
-              >
-                <LayoutGrid className="h-3.5 w-3.5 text-violet-600" />
-                <span className="hidden sm:inline">Workspace</span>
-                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${workspaceOpen ? "rotate-180" : ""}`} />
-              </button>
-
-              {workspaceOpen && (
-                <div
-                  role="menu"
-                  aria-label="Agency workspaces"
-                  className="absolute right-0 mt-2 w-80 bg-white border border-slate-200 rounded-2xl shadow-xl p-2.5 z-50"
+            {/* Quick Workspace Popover (shown only when sidebar is collapsed so workspace navigation isn't duplicated) */}
+            {sidebarCollapsed && (
+              <div className="relative" ref={workspaceMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceOpen((o) => !o)}
+                  aria-expanded={workspaceOpen}
+                  aria-haspopup="menu"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-violet-200 bg-violet-50/40 hover:bg-violet-50 text-violet-700 text-xs font-semibold transition-colors cursor-pointer"
                 >
-                  <div className="grid grid-cols-2 gap-1">
-                    {WORKSPACE_GRID_ITEMS.map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <Link
-                          key={item.href}
-                          href={item.href}
-                          onClick={() => setWorkspaceOpen(false)}
-                          className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-violet-50/70 hover:text-violet-800 transition-colors"
-                        >
-                          <Icon className="h-4 w-4 text-violet-500 shrink-0" />
-                          <span className="truncate">{item.label}</span>
-                        </Link>
-                      );
-                    })}
-                  </div>
-                  <div className="border-t border-slate-100 my-1.5" />
-                  <Link
-                    href="/activities"
-                    onClick={() => setWorkspaceOpen(false)}
-                    className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-violet-50/70 hover:text-violet-800 transition-colors"
-                  >
-                    <span className="flex items-center gap-2">
-                      <ListChecks className="h-4 w-4 text-violet-500 shrink-0" />
-                      <span>Agency Activities</span>
-                    </span>
-                    {counts.pendingApprovals > 0 && (
-                      <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 text-amber-800">
-                        {counts.pendingApprovals} pending
-                      </span>
-                    )}
-                  </Link>
-                </div>
-              )}
-            </div>
+                  <LayoutGrid className="h-3.5 w-3.5 text-violet-600" />
+                  <span className="hidden sm:inline">Workspace</span>
+                  <ChevronDown className={`h-3.5 w-3.5 transition-transform ${workspaceOpen ? "rotate-180" : ""}`} />
+                </button>
 
-            {counts.pendingApprovals > 0 && (
-              <Link
-                href="/activities?tab=approvals"
-                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold hover:bg-amber-100 transition-colors"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5 text-amber-600" />
-                {counts.pendingApprovals} Pending
-              </Link>
+                {workspaceOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Agency workspaces"
+                    className="absolute right-0 mt-2 w-80 bg-white border border-slate-200 rounded-2xl shadow-xl p-2.5 z-50"
+                  >
+                    <div className="grid grid-cols-2 gap-1">
+                      {WORKSPACE_GRID_ITEMS.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            onClick={() => setWorkspaceOpen(false)}
+                            className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-violet-50/70 hover:text-violet-800 transition-colors"
+                          >
+                            <Icon className="h-4 w-4 text-violet-500 shrink-0" />
+                            <span className="truncate">{item.label}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                    <div className="border-t border-slate-100 my-1.5" />
+                    <Link
+                      href="/activities"
+                      onClick={() => setWorkspaceOpen(false)}
+                      className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-violet-50/70 hover:text-violet-800 transition-colors"
+                    >
+                      <span className="flex items-center gap-2">
+                        <ListChecks className="h-4 w-4 text-violet-500 shrink-0" />
+                        <span>Agency Activities</span>
+                      </span>
+                    </Link>
+                  </div>
+                )}
+              </div>
             )}
 
-            {/* Agency Active Pill */}
+            {/* Human Review Protection Pill */}
             <div className="relative" ref={statusMenuRef}>
               <button
                 type="button"
@@ -1252,17 +1238,16 @@ export default function ConversationPage() {
                 className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-xs font-semibold hover:bg-emerald-100/70 transition-colors cursor-pointer"
               >
                 <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Agency Active</span>
+                <span>Human Review On</span>
               </button>
               {statusPopoverOpen && (
                 <div className="absolute right-0 mt-2 w-72 bg-white border border-slate-200 rounded-2xl shadow-xl p-4 z-50 text-xs space-y-2">
                   <div className="flex items-center gap-2 font-bold text-slate-900">
                     <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
-                    Consultative Assist Mode Active
+                    Human Review Protection Active
                   </div>
                   <p className="text-slate-600 leading-relaxed">
-                    Your Agency Manager coordinates research, strategy, campaigns, and content behind the scenes.
-                    Human sign-off is enforced before deliverables finalize.
+                    Your AI Agency Manager prepares strategy, campaigns, and content for review. Nothing goes live or spends budget without your approval.
                   </p>
                   <Link
                     href="/activities"
@@ -1289,19 +1274,21 @@ export default function ConversationPage() {
               </button>
               {helpOpen && (
                 <div className="absolute right-0 mt-2 w-80 bg-white border border-slate-200 rounded-2xl shadow-xl p-4 z-50 text-xs space-y-2.5">
-                  <div className="font-bold text-slate-900 text-sm">Working with your Agency Manager</div>
+                  <div className="font-bold text-slate-900 text-sm">Working with your AI Agency Manager</div>
                   <ul className="space-y-1.5 text-slate-600 list-disc list-inside leading-relaxed">
                     <li>Describe your goals or questions in plain language — no marketing jargon required.</li>
                     <li>Attach briefs, brand documents, or creative images with <strong>Add file</strong>.</li>
                     <li>Switch past threads or visit workspaces anytime from the left sidebar.</li>
                   </ul>
-                  <div
-                    className="pt-2 border-t border-slate-100 text-[10px] text-slate-400 flex items-center justify-between"
-                    title="Deployed UI and Backend API build commits"
-                  >
-                    <span>UI {UI_COMMIT}</span>
-                    <span>API {apiCommit || "..."}</span>
-                  </div>
+                  {user.role === "ADMIN" && (
+                    <div
+                      className="pt-2 border-t border-slate-100 text-[10px] text-slate-400 flex items-center justify-between"
+                      title="Deployed UI and Backend API build commits"
+                    >
+                      <span>UI {UI_COMMIT}</span>
+                      <span>API {apiCommit || "..."}</span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1376,7 +1363,7 @@ export default function ConversationPage() {
 
                 <div className="max-w-lg">
                   <div className="text-xs font-semibold text-violet-700 tracking-tight">
-                    Your Agency Manager
+                    AI Agency Manager
                   </div>
                   <div className="inline-block mt-0.5">
                     <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
@@ -1398,10 +1385,21 @@ export default function ConversationPage() {
                   </div>
                   <p className="mt-1.5 text-sm text-slate-600 leading-snug">
                     {briefing?.subtitle ||
-                      `I've been reviewing your marketing activities${
-                        activeBrand?.name ? ` for ${activeBrand.name}` : ""
-                      } and have a few recommendations and updates for you.`}
+                      `Welcome to your ${activeBrand?.name || ""} workspace. Ask for a recommendation or start a deliverable whenever you're ready.`}
                   </p>
+                  {briefing?.workingOnAndNext && (
+                    <div className="mt-2.5 inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-white/85 border border-slate-200/80 text-xs text-slate-700">
+                      <span className="font-semibold text-indigo-700">
+                        {briefing.workingOnAndNext.currentWorking
+                          ? `Working on: ${briefing.workingOnAndNext.currentWorking.title}`
+                          : "Working on: Ready for your instruction"}
+                      </span>
+                      <span className="text-slate-300">•</span>
+                      <span className="text-slate-600">
+                        <strong>Next:</strong> {briefing.workingOnAndNext.nextStep}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1460,7 +1458,7 @@ export default function ConversationPage() {
                               <div className="text-xs sm:text-sm font-bold text-slate-900 leading-snug">
                                 {card.title}
                               </div>
-                              <p className="text-[11px] sm:text-xs text-slate-600 mt-0.5 line-clamp-2 leading-snug">
+                              <p className="text-[11px] sm:text-xs text-slate-600 mt-0.5 leading-snug">
                                 {card.description}
                               </p>
                             </div>
@@ -1543,19 +1541,21 @@ export default function ConversationPage() {
                     </div>
 
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={toggleVoiceDictation}
-                        title={listening ? "Stop voice dictation" : "Dictate message"}
-                        aria-label={listening ? "Stop voice dictation" : "Dictate message"}
-                        className={`p-2 rounded-full transition-colors cursor-pointer ${
-                          listening
-                            ? "bg-rose-100 text-rose-600 animate-pulse"
-                            : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                        }`}
-                      >
-                        {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                      </button>
+                      {SHOW_VOICE_INPUT && (
+                        <button
+                          type="button"
+                          onClick={toggleVoiceDictation}
+                          title={listening ? "Stop voice dictation" : "Dictate message"}
+                          aria-label={listening ? "Stop voice dictation" : "Dictate message"}
+                          className={`p-2 rounded-full transition-colors cursor-pointer ${
+                            listening
+                              ? "bg-rose-100 text-rose-600 animate-pulse"
+                              : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                          }`}
+                        >
+                          {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                        </button>
+                      )}
 
                       <button
                         type="submit"
@@ -1652,7 +1652,7 @@ export default function ConversationPage() {
                       </button>
                     )}
                   </div>
-                  <div className="text-[11px] text-slate-500">Agency Manager · {activeBrand?.name}</div>
+                  <div className="text-[11px] text-slate-500">AI Agency Manager · {activeBrand?.name}</div>
                 </div>
               </div>
 
@@ -2051,19 +2051,21 @@ export default function ConversationPage() {
                     className="flex-1 resize-none px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 min-h-[42px] max-h-28"
                   />
 
-                  <button
-                    type="button"
-                    onClick={toggleVoiceDictation}
-                    title={listening ? "Stop voice dictation" : "Dictate message"}
-                    aria-label={listening ? "Stop voice dictation" : "Dictate message"}
-                    className={`p-2.5 rounded-xl border cursor-pointer transition-colors shrink-0 h-[42px] ${
-                      listening
-                        ? "border-rose-300 bg-rose-50 text-rose-600 animate-pulse"
-                        : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                  </button>
+                  {SHOW_VOICE_INPUT && (
+                    <button
+                      type="button"
+                      onClick={toggleVoiceDictation}
+                      title={listening ? "Stop voice dictation" : "Dictate message"}
+                      aria-label={listening ? "Stop voice dictation" : "Dictate message"}
+                      className={`p-2.5 rounded-xl border cursor-pointer transition-colors shrink-0 h-[42px] ${
+                        listening
+                          ? "border-rose-300 bg-rose-50 text-rose-600 animate-pulse"
+                          : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                    </button>
+                  )}
 
                   <button
                     type="submit"
