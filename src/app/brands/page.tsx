@@ -1826,17 +1826,28 @@ export default function BrandsPage() {
             ) : (
               <div className="space-y-2">
                 {socialAccounts.map((sa) => (
-                  <div key={sa.id} className="text-xs p-2.5 rounded-lg border border-slate-200 flex items-center justify-between">
-                    <span>{sa.platform}: {sa.displayName} ({sa.accountHandle})</span>
-                    <div className="flex items-center gap-2">
-                      <StatusBadge status={sa.status} />
-                      <button
-                        onClick={() => disconnectSocialAccount(sa.id)}
-                        className="p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
-                        title="Disconnect"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                  <div key={sa.id} className="text-xs p-2.5 rounded-lg border border-slate-200 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span>{sa.platform}: {sa.displayName} ({sa.accountHandle})</span>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={sa.status} />
+                        <button
+                          onClick={() => disconnectSocialAccount(sa.id)}
+                          className="p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                          title="Disconnect"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                      <span>Refresh: {sa.hasRefreshToken ? "Vaulted" : "None"}</span>
+                      <span>
+                        Expires: {sa.tokenExpiresAt ? new Date(sa.tokenExpiresAt).toLocaleDateString() : "Long-lived / unset"}
+                      </span>
+                      <a href="/automation" className="text-indigo-600 font-semibold hover:underline">
+                        Manage Vault &amp; Queue →
+                      </a>
                     </div>
                   </div>
                 ))}

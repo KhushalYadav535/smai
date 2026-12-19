@@ -174,6 +174,16 @@ export default function LoginPage() {
           <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
           <span>Multi-tenant isolation, brand separation, and Assist Mode approvals enabled.</span>
         </div>
+
+        <div className="mt-4 flex items-center justify-center gap-3 text-[11px] text-slate-500">
+          <Link href="/privacy" className="hover:text-indigo-600 hover:underline">
+            Privacy Policy
+          </Link>
+          <span>&middot;</span>
+          <Link href="/terms" className="hover:text-indigo-600 hover:underline">
+            Terms of Service
+          </Link>
+        </div>
       </div>
     </div>
   );

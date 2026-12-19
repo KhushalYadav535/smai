@@ -31,6 +31,7 @@ interface CreativeAsset {
   contentItemId?: string | null;
   source: string;
   signedUrl: string;
+  publicUrl?: string;
   aiMetadata?: {
     conceptTitle?: string;
     subtitle?: string;
@@ -42,6 +43,8 @@ interface CreativeAsset {
     tagsSuggestion?: string[];
     confirmed?: boolean;
     svgContent?: string;
+    renderMode?: string;
+    degradedReason?: string;
     [key: string]: any;
   };
 }
@@ -1360,21 +1363,61 @@ export default function ContentStudioPage() {
                     </button>
                   )}
                   {["APPROVED", "READY"].includes(activeItem.status) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPostRecordForm({
-                          platform: (activeItem.platforms || ["LINKEDIN"])[0] || "LINKEDIN",
-                          postUrl: "",
-                          notes: "",
-                          postedAt: "",
-                        });
-                        setRecordingPostItem(activeItem);
-                      }}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Record What Was Posted
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!activeItem) return;
+                          setError("");
+                          setBanner("");
+                          try {
+                            const targets = (activeItem.platforms || []).filter((p) =>
+                              ["LINKEDIN", "FACEBOOK", "INSTAGRAM", "X"].includes(p)
+                            );
+                            if (targets.length === 0) {
+                              setError("No supported publishing platforms configured on this item.");
+                              return;
+                            }
+                            let createdCount = 0;
+                            for (const platform of targets) {
+                              const res = await apiRequest<{ created?: boolean }>("/publish-queue", {
+                                method: "POST",
+                                body: {
+                                  contentItemId: activeItem.id,
+                                  contentVersion: exportableVersionNum || activeItem.currentVersion,
+                                  platform,
+                                },
+                              });
+                              if (res.created !== false) createdCount += 1;
+                            }
+                            setBanner(
+                              `Queued ${createdCount} job(s) for ${targets.join(", ")} in Automation & Publish Queue.`
+                            );
+                            await loadContent();
+                          } catch (err: any) {
+                            setError(err?.message || "Failed to queue item for publishing.");
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        <Send className="h-3.5 w-3.5" /> Queue for Publish
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPostRecordForm({
+                            platform: (activeItem.platforms || ["LINKEDIN"])[0] || "LINKEDIN",
+                            postUrl: "",
+                            notes: "",
+                            postedAt: "",
+                          });
+                          setRecordingPostItem(activeItem);
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Record What Was Posted
+                      </button>
+                    </>
                   )}
                   <button
                     onClick={() => openExportPackage(exportableVersionNum)}
@@ -1525,11 +1568,22 @@ export default function ContentStudioPage() {
                           className="border border-slate-200 rounded-xl overflow-hidden bg-slate-50"
                         >
                           <AssetThumbnail asset={asset} heightClass="h-40" />
-                          <div className="px-3 py-2 text-[11px] text-slate-600 flex justify-between items-center gap-2">
-                            <span className="truncate">{asset.originalFilename}</span>
-                            <span className="shrink-0">
-                              {asset.mimeType === "image/svg+xml" ? "TEMPLATE CARD" : asset.source}
-                            </span>
+                          <div className="px-3 py-2 text-[11px] text-slate-600 space-y-1">
+                            <div className="flex justify-between items-center gap-2">
+                              <span className="truncate">{asset.originalFilename}</span>
+                              <span className="shrink-0 font-semibold">
+                                {asset.aiMetadata?.renderMode === "REAL_IMAGE_MODEL"
+                                  ? "AI IMAGE"
+                                  : asset.mimeType === "image/svg+xml"
+                                  ? "TEMPLATE SVG"
+                                  : asset.source}
+                              </span>
+                            </div>
+                            {asset.aiMetadata?.degradedReason && (
+                              <div className="text-[10px] text-amber-700 leading-tight">
+                                Fallback: {asset.aiMetadata.degradedReason}
+                              </div>
+                            )}
                           </div>
                         </div>
                       ))}
