@@ -133,6 +133,17 @@ export default function ActivitiesPage() {
   const [rollingBackKey, setRollingBackKey] = useState<string | null>(null);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
+  const bannerSeqRef = useRef(0);
+  const showBanner = (msg: string) => {
+    bannerSeqRef.current += 1;
+    setBanner(msg);
+  };
+  const [selectedApprovalIds, setSelectedApprovalIds] = useState<string[]>([]);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchComment, setBatchComment] = useState("");
+  const [batchResults, setBatchResults] = useState<
+    Array<{ approvalId: string; title: string; status: "OK" | "ERROR"; decision?: string; error?: string }>
+  >([]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -311,9 +322,12 @@ export default function ActivitiesPage() {
   }
 
   async function cancelWorkflow(id: string) {
+    setError("");
+    const seq = ++bannerSeqRef.current;
     try {
       await apiRequest(`/activities/${id}/cancel`, { method: "POST" });
-      await loadAll();
+      if (bannerSeqRef.current === seq) setBanner("Workflow chain cancelled.");
+      await loadAll(false, true);
     } catch (err: any) {
       setError(err?.message || "Cancel failed.");
     }
@@ -321,7 +335,9 @@ export default function ActivitiesPage() {
 
   async function pauseWorkflow(id: string) {
     setError("");
+    const seq = ++bannerSeqRef.current;
     const reason = "Paused by user.";
+    setBanner("Pausing workflow chain...");
     setActivities((prev) =>
       prev.map((act) =>
         act.id === id
@@ -344,9 +360,10 @@ export default function ActivitiesPage() {
           prev.map((act) => (act.id === id ? { ...act, ...res.activity, isPaused: true } : act))
         );
       }
-      setBanner("Workflow chain paused cleanly.");
+      if (bannerSeqRef.current === seq) setBanner("Workflow chain paused cleanly.");
       await loadAll(false, true);
     } catch (err: any) {
+      if (bannerSeqRef.current === seq) setBanner("");
       setError(err?.message || "Pause failed.");
       await loadAll(false, true);
     }
@@ -354,6 +371,8 @@ export default function ActivitiesPage() {
 
   async function resumeWorkflow(id: string, explicitChannels?: string[]) {
     setError("");
+    const seq = ++bannerSeqRef.current;
+    setBanner("Resuming workflow chain...");
     setActivities((prev) =>
       prev.map((act) =>
         act.id === id
@@ -378,12 +397,48 @@ export default function ActivitiesPage() {
           )
         );
       }
-      setBanner("Workflow resumed and queued for execution.");
+      if (bannerSeqRef.current === seq) setBanner("Workflow resumed and queued for execution.");
       setTimeout(() => loadAll(false, true), 1200);
       await loadAll(false, true);
     } catch (err: any) {
+      if (bannerSeqRef.current === seq) setBanner("");
       setError(err?.message || "Resume failed.");
       await loadAll(false, true);
+    }
+  }
+
+  async function runBatchApprovalDecision(decision: "APPROVED" | "REJECTED" | "WITHDRAWN") {
+    if (selectedApprovalIds.length === 0 || batchBusy) return;
+    setBatchBusy(true);
+    setError("");
+    setBatchResults([]);
+    const seq = ++bannerSeqRef.current;
+    try {
+      const res = await apiRequest<{
+        results: Array<{ approvalId: string; title: string; status: "OK" | "ERROR"; decision?: string; error?: string }>;
+        succeededCount: number;
+        failedCount: number;
+      }>("/approvals/batch-decision", {
+        method: "POST",
+        body: {
+          approvalIds: selectedApprovalIds,
+          decision,
+          comments: batchComment.trim() || undefined,
+        },
+      });
+      setBatchResults(res.results || []);
+      setSelectedApprovalIds([]);
+      setBatchComment("");
+      const verb = decision === "APPROVED" ? "Approved" : decision === "WITHDRAWN" ? "Dismissed" : "Rejected";
+      if (bannerSeqRef.current === seq) {
+        setBanner(`Batch ${verb}: ${res.succeededCount} succeeded, ${res.failedCount} failed.`);
+      }
+      await loadAll(false, true);
+      refreshWorkspace().catch(() => {});
+    } catch (err: any) {
+      setError(err?.message || "Batch approval decision failed.");
+    } finally {
+      setBatchBusy(false);
     }
   }
 
@@ -579,6 +634,10 @@ export default function ActivitiesPage() {
             <button
               key={t.id}
               onClick={() => {
+                bannerSeqRef.current += 1;
+                setBanner("");
+                setError("");
+                setBatchResults([]);
                 setTab(t.id as any);
                 if (t.id === "approvals") {
                   loadAll(false, true);
@@ -813,6 +872,75 @@ export default function ActivitiesPage() {
         </div>
       ) : tab === "approvals" ? (
         <div className="space-y-3">
+          {pendingApprovalsCount > 0 && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={
+                    pendingApprovalsCount > 0 &&
+                    approvals.filter((a) => a.status === "PENDING").every((a) => selectedApprovalIds.includes(a.id))
+                  }
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      setSelectedApprovalIds(approvals.filter((a) => a.status === "PENDING").map((a) => a.id));
+                    } else {
+                      setSelectedApprovalIds([]);
+                    }
+                  }}
+                  className="rounded border-slate-300 text-indigo-600"
+                />
+                Select all pending ({selectedApprovalIds.length}/{pendingApprovalsCount})
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={batchComment}
+                  onChange={(e) => setBatchComment(e.target.value)}
+                  placeholder="Optional batch note..."
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs w-48"
+                />
+                <button
+                  type="button"
+                  disabled={selectedApprovalIds.length === 0 || batchBusy}
+                  onClick={() => runBatchApprovalDecision("APPROVED")}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {batchBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  Batch Approve ({selectedApprovalIds.length})
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedApprovalIds.length === 0 || batchBusy}
+                  onClick={() => runBatchApprovalDecision("WITHDRAWN")}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  Batch Dismiss
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedApprovalIds.length === 0 || batchBusy}
+                  onClick={() => runBatchApprovalDecision("REJECTED")}
+                  className="px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  Batch Reject
+                </button>
+              </div>
+            </div>
+          )}
+          {batchResults.length > 0 && (
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1 text-xs">
+              <div className="font-bold text-slate-800">Batch Decision Results</div>
+              {batchResults.map((r) => (
+                <div key={r.approvalId} className="flex items-center justify-between gap-2">
+                  <span className="truncate text-slate-700">{r.title}</span>
+                  <span className={r.status === "OK" ? "text-emerald-700 font-semibold" : "text-rose-700 font-semibold"}>
+                    {r.status === "OK" ? `OK (${r.decision})` : `ERROR: ${r.error}`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
           {approvals.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center text-sm text-slate-500">
               No approval requests yet for {activeBrand?.name}.
@@ -823,20 +951,35 @@ export default function ActivitiesPage() {
                 key={app.id}
                 className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-bold text-slate-900">{app.title}</span>
-                    <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">
-                      {app.objectType} v{app.objectVersion}
-                    </span>
-                    <StatusBadge status={app.status} />
-                  </div>
-                  <p className="text-xs text-slate-600">{app.summary}</p>
-                  {app.decisions?.length > 0 && (
-                    <div className="text-xs text-slate-500">
-                      Decision note: {app.decisions[0].comments || "No comments"}
-                    </div>
+                <div className="flex items-start gap-3">
+                  {app.status === "PENDING" && (
+                    <input
+                      type="checkbox"
+                      aria-label={`Select approval ${app.title}`}
+                      checked={selectedApprovalIds.includes(app.id)}
+                      onChange={(e) =>
+                        setSelectedApprovalIds((prev) =>
+                          e.target.checked ? [...prev, app.id] : prev.filter((id) => id !== app.id)
+                        )
+                      }
+                      className="mt-1 rounded border-slate-300 text-indigo-600 cursor-pointer"
+                    />
                   )}
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-bold text-slate-900">{app.title}</span>
+                      <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">
+                        {app.objectType} v{app.objectVersion}
+                      </span>
+                      <StatusBadge status={app.status} />
+                    </div>
+                    <p className="text-xs text-slate-600">{app.summary}</p>
+                    {app.decisions?.length > 0 && (
+                      <div className="text-xs text-slate-500">
+                        Decision note: {app.decisions[0].comments || "No comments"}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {app.status === "PENDING" && (

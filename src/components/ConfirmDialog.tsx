@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { AlertTriangle, Loader2, X } from "lucide-react";
 
 export interface ConfirmDialogProps {
@@ -11,6 +11,8 @@ export interface ConfirmDialogProps {
   cancelLabel?: string;
   destructive?: boolean;
   busy?: boolean;
+  requireTypedText?: string;
+  requireTypedLabel?: string;
   onConfirm: () => void | Promise<void>;
   onCancel: () => void;
 }
@@ -23,9 +25,17 @@ export function ConfirmDialog({
   cancelLabel = "Cancel",
   destructive = true,
   busy = false,
+  requireTypedText,
+  requireTypedLabel,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const [typedText, setTypedText] = useState("");
+
+  useEffect(() => {
+    if (open) setTypedText("");
+  }, [open, requireTypedText]);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -39,6 +49,9 @@ export function ConfirmDialog({
   }, [open, busy, onCancel]);
 
   if (!open) return null;
+
+  const confirmDisabled =
+    busy || Boolean(requireTypedText && typedText.trim() !== requireTypedText.trim());
 
   return (
     <div
@@ -80,6 +93,23 @@ export function ConfirmDialog({
             <X className="h-4 w-4" />
           </button>
         </div>
+        {requireTypedText && (
+          <div className="space-y-1.5 pt-1">
+            <label htmlFor="confirm-typed-input" className="block text-[11px] font-semibold text-slate-700">
+              {requireTypedLabel || `Type "${requireTypedText}" to confirm`}
+            </label>
+            <input
+              id="confirm-typed-input"
+              type="text"
+              autoFocus
+              disabled={busy}
+              value={typedText}
+              onChange={(e) => setTypedText(e.target.value)}
+              placeholder={requireTypedText}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-400"
+            />
+          </div>
+        )}
         <div className="flex items-center justify-end gap-2 pt-2">
           <button
             type="button"
@@ -91,9 +121,11 @@ export function ConfirmDialog({
           </button>
           <button
             type="button"
-            disabled={busy}
-            onClick={() => onConfirm()}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-semibold disabled:opacity-50 cursor-pointer ${
+            disabled={confirmDisabled}
+            onClick={() => {
+              if (!confirmDisabled) onConfirm();
+            }}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
               destructive ? "bg-rose-600 hover:bg-rose-700" : "bg-indigo-600 hover:bg-indigo-700"
             }`}
           >

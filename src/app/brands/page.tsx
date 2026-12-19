@@ -124,7 +124,7 @@ export default function BrandsPage() {
 
   const [socialForm, setSocialForm] = useState({ platform: "LINKEDIN", accountHandle: "", displayName: "" });
   const [inviteForm, setInviteForm] = useState({ name: "", email: "", password: "", role: "OPERATOR" });
-  const [restrictConfirmMember, setRestrictConfirmMember] = useState<{ userId: string; label: string } | null>(null);
+  const [restrictConfirmMember, setRestrictConfirmMember] = useState<{ userId: string; label: string; role: string } | null>(null);
 
   const [deletingIds, setDeletingIds] = useState<Record<string, boolean>>({});
   const isDeleting = (id: string) => Boolean(deletingIds[id]);
@@ -172,6 +172,8 @@ export default function BrandsPage() {
     title: string;
     description: string;
     confirmLabel: string;
+    requireTypedText?: string;
+    requireTypedLabel?: string;
     action: () => Promise<void>;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -314,7 +316,7 @@ export default function BrandsPage() {
     setError("");
     setBanner("");
     try {
-      const res = await apiRequest<{ fact?: BrainFact; conflictDetected: boolean }>("/brain/facts", {
+      const res = await apiRequest<{ fact?: BrainFact; conflictDetected: boolean; readiness?: any }>("/brain/facts", {
         method: "POST",
         body: {
           businessId: activeBusiness.id,
@@ -329,19 +331,10 @@ export default function BrandsPage() {
       });
       if (res.fact) {
         setFacts((prev) => [res.fact!, ...prev.filter((f) => f.id !== res.fact!.id)]);
-        if (factForm.category === "OBJECTIVE") {
-          setReadiness((prev: any) =>
-            prev?.gates?.strategy
-              ? {
-                  ...prev,
-                  gates: {
-                    ...prev.gates,
-                    strategy: { ...prev.gates.strategy, ready: true },
-                  },
-                }
-              : prev
-          );
-        }
+      }
+      // Z39: Update full readiness (including nextQuestions!) directly from save response
+      if (res.readiness) {
+        setReadiness(res.readiness);
       }
       setFactOpen(false);
       setFactForm({ scopeType: "BRAND", category: "PROFILE", key: "", title: "", value: "" });
@@ -383,10 +376,11 @@ export default function BrandsPage() {
     setError("");
     setBanner("");
     try {
-      const editRes = await apiRequest<{ fact?: BrainFact }>(`/brain/facts/${editingFact.id}`, {
+      const editRes = await apiRequest<{ fact?: BrainFact; readiness?: any }>(`/brain/facts/${editingFact.id}`, {
         method: "PATCH",
         body: { ...editFactForm, provenance: "USER_CONFIRMED" },
       });
+      if (editRes?.readiness) setReadiness(editRes.readiness);
       const targetId = editingFact.id;
       setFacts((prev) =>
         prev.map((f) =>
@@ -539,10 +533,11 @@ export default function BrandsPage() {
     setConfirmingPending(true);
     setError("");
     try {
-      const res = await apiRequest<{ confirmedCount: number }>("/brain/confirm-pending", {
+      const res = await apiRequest<{ confirmedCount: number; readiness?: any }>("/brain/confirm-pending", {
         method: "POST",
         body: { brandId: activeBrand.id },
       });
+      if (res.readiness) setReadiness(res.readiness);
       setBanner(`Confirmed ${res.confirmedCount} pending Brand Brain note(s).`);
       await loadBrandWorkspace(true);
     } catch (err: any) {
@@ -827,7 +822,7 @@ export default function BrandsPage() {
     }
   }
 
-  async function executeToggleBrandAccess(userId: string, hasAccess: boolean) {
+  async function executeToggleBrandAccess(userId: string, hasAccess: boolean, memberRole = "OPERATOR") {
     if (!activeBrand || isDeleting(userId)) return;
     markDeleting(userId, true);
     setError("");
@@ -836,8 +831,8 @@ export default function BrandsPage() {
         await apiRequest(`/brands/${activeBrand.id}/members/${userId}`, { method: "DELETE" });
         setBanner(`Removed explicit restriction assignment for ${activeBrand.name}.`);
       } else {
-        await apiRequest(`/brands/${activeBrand.id}/members`, { method: "POST", body: { userId, role: "OPERATOR" } });
-        setBanner(`Assigned member access on ${activeBrand.name}. Workspace Owners & Admins keep full access.`);
+        await apiRequest(`/brands/${activeBrand.id}/members`, { method: "POST", body: { userId, role: memberRole } });
+        setBanner(`Assigned member (${memberRole}) access on ${activeBrand.name}. Workspace Owners & Admins keep full access.`);
       }
       await loadAdminData();
     } catch (err: any) {
@@ -847,13 +842,13 @@ export default function BrandsPage() {
     }
   }
 
-  function toggleBrandAccess(userId: string, hasAccess: boolean, memberLabel = "this team member") {
+  function toggleBrandAccess(userId: string, hasAccess: boolean, memberLabel = "this team member", memberRole = "OPERATOR") {
     if (!activeBrand || isDeleting(userId)) return;
     if (!hasAccess && brandMembers.length === 0) {
-      setRestrictConfirmMember({ userId, label: memberLabel });
+      setRestrictConfirmMember({ userId, label: memberLabel, role: memberRole });
       return;
     }
-    executeToggleBrandAccess(userId, hasAccess);
+    executeToggleBrandAccess(userId, hasAccess, memberRole);
   }
 
   function removeTeamMember(membershipId: string, email: string) {
@@ -940,7 +935,9 @@ export default function BrandsPage() {
     setConfirmState({
       title: "Hard-Erase Brand Data & Files",
       description: `Permanently hard-erase all uploaded documents and creative files for "${targetBrand.name}"? This cannot be undone.`,
-      confirmLabel: "Hard-Erase Files",
+      confirmLabel: "Permanently Erase Brand Data",
+      requireTypedText: targetBrand.name,
+      requireTypedLabel: `Type exact brand name "${targetBrand.name}" to enable erasure:`,
       action: async () => {
         setErasingBrandData(true);
         setError("");
@@ -1179,7 +1176,11 @@ export default function BrandsPage() {
           return (
             <button
               key={t.id}
-              onClick={() => setTab(t.id as any)}
+              onClick={() => {
+                setBanner("");
+                setError("");
+                setTab(t.id as any);
+              }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
                 tab === t.id
                   ? "bg-indigo-600 text-white"
@@ -2000,17 +2001,24 @@ export default function BrandsPage() {
                               Full Workspace Access
                             </span>
                           ) : (
-                            <button
-                              onClick={() => toggleBrandAccess(m.userId, hasBrandAccess, m.user?.name || m.user?.email)}
-                              disabled={isDeleting(m.userId)}
-                              className={`px-2.5 py-1 rounded font-semibold disabled:opacity-50 cursor-pointer ${
-                                hasBrandAccess
-                                  ? "bg-indigo-600 text-white"
-                                  : "border border-slate-200 text-slate-600 hover:bg-slate-50"
-                              }`}
-                            >
-                              {hasBrandAccess ? "Assigned to Brand" : "Restrict/Assign Brand"}
-                            </button>
+                            <>
+                              {hasBrandAccess && (
+                                <span className="px-2 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+                                  Assigned ({brandMembers.find((bm) => bm.userId === m.userId)?.role || m.role})
+                                </span>
+                              )}
+                              <button
+                                onClick={() => toggleBrandAccess(m.userId, hasBrandAccess, m.user?.name || m.user?.email, m.role)}
+                                disabled={isDeleting(m.userId)}
+                                className={`px-2.5 py-1 rounded font-semibold disabled:opacity-50 cursor-pointer ${
+                                  hasBrandAccess
+                                    ? "bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100"
+                                    : "border border-slate-200 text-slate-600 hover:bg-slate-50"
+                                }`}
+                              >
+                                {hasBrandAccess ? "Remove Assignment" : "Restrict/Assign Brand"}
+                              </button>
+                            </>
                           )}
                           {m.userId !== currentUser?.id && (
                             <button
@@ -2404,7 +2412,7 @@ export default function BrandsPage() {
                 onClick={() => {
                   const target = restrictConfirmMember;
                   setRestrictConfirmMember(null);
-                  executeToggleBrandAccess(target.userId, false);
+                  executeToggleBrandAccess(target.userId, false, target.role);
                 }}
                 className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
               >
@@ -2420,6 +2428,8 @@ export default function BrandsPage() {
         title={confirmState?.title || ""}
         description={confirmState?.description || ""}
         confirmLabel={confirmState?.confirmLabel || "Confirm"}
+        requireTypedText={confirmState?.requireTypedText}
+        requireTypedLabel={confirmState?.requireTypedLabel}
         busy={confirmBusy}
         onCancel={() => {
           if (!confirmBusy) setConfirmState(null);

@@ -74,8 +74,16 @@ export async function apiRequest<T = any>(
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
+  const method = String(options.method || "GET").toUpperCase();
   if (!options.isFormData && options.body !== undefined) {
     headers["Content-Type"] = "application/json";
+  }
+  // §2.6: Automatically attach Idempotency-Key header on mutating API calls when not supplied
+  if (["POST", "PATCH", "PUT", "DELETE"].includes(method) && !headers["Idempotency-Key"] && !headers["idempotency-key"]) {
+    headers["Idempotency-Key"] =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `req_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   }
 
   const timeoutMs = options.timeoutMs ?? 45000;
@@ -85,7 +93,7 @@ export async function apiRequest<T = any>(
   let res: Response;
   try {
     res = await fetch(`${API_BASE_URL}${path}`, {
-      method: options.method || "GET",
+      method,
       cache: "no-store",
       headers,
       signal: controller.signal,

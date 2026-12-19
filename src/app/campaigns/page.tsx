@@ -347,6 +347,7 @@ export default function CampaignsPage() {
         adjustPendingApprovals(activeBrand.id, -1);
       }
       if (status === "CANCELLED") {
+        await loadCampaigns(true);
         refreshWorkspace().catch(() => {});
       }
     } catch (err: any) {
@@ -359,16 +360,19 @@ export default function CampaignsPage() {
   }
 
   function handleStatusTransition(status: string) {
-    if (!activeCampaign || updatingStatusRef.current) return;
+    if (!activeCampaign) return;
     if (status === "CANCELLED") {
+      setError("");
+      const targetCampaign = activeCampaign;
       setConfirmState({
         title: "Cancel Campaign",
-        description: `Cancel campaign "${activeCampaign.name}"? Cancelled campaigns cannot be resubmitted for approval.`,
+        description: `Cancel campaign "${targetCampaign.name}"? Cancelled campaigns cannot be resubmitted for approval.`,
         confirmLabel: "Cancel Campaign",
         action: () => executeStatusTransition("CANCELLED"),
       });
       return;
     }
+    if (updatingStatusRef.current) return;
     executeStatusTransition(status);
   }
 
@@ -704,9 +708,10 @@ export default function CampaignsPage() {
                   )}
                   {!["COMPLETED", "CANCELLED"].includes(activeCampaign.status) && (
                     <button
+                      type="button"
                       onClick={() => handleStatusTransition("CANCELLED")}
                       disabled={Boolean(updatingStatusTo)}
-                      className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                     >
                       {updatingStatusTo === "CANCELLED" ? "Cancelling..." : "Cancel Campaign"}
                     </button>

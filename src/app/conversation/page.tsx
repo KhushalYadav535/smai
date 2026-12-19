@@ -260,7 +260,7 @@ export default function ConversationPage() {
       if (threadMenuRef.current && !threadMenuRef.current.contains(target)) setThreadMenuOpen(false);
     }
     function handleEsc(e: KeyboardEvent) {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" || e.code === "Escape") {
         setWorkspaceOpen(false);
         setHelpOpen(false);
         setStatusPopoverOpen(false);
@@ -270,9 +270,11 @@ export default function ConversationPage() {
       }
     }
     document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEsc, true);
     window.addEventListener("keydown", handleEsc, true);
     return () => {
       document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEsc, true);
       window.removeEventListener("keydown", handleEsc, true);
     };
   }, []);
@@ -361,7 +363,14 @@ export default function ConversationPage() {
     setViewMode("home");
     setLoadingThreads(true);
     setError("");
-    loadConversations(activeBrand.id, false, threadViewStatus);
+    const inflight = Object.values(pendingArchivePromisesRef.current);
+    if (inflight.length > 0) {
+      Promise.allSettled(inflight).finally(() => {
+        loadConversations(activeBrand.id, false, threadViewStatus);
+      });
+    } else {
+      loadConversations(activeBrand.id, false, threadViewStatus);
+    }
     loadBriefing(activeBrand.id);
   }, [activeBrand?.id, threadViewStatus, loadConversations, loadBriefing]);
 
@@ -547,6 +556,8 @@ export default function ConversationPage() {
     }
   }
 
+  const pendingArchivePromisesRef = useRef<Record<string, Promise<any>>>({});
+
   async function archiveConversation(convId: string) {
     setError("");
     const remaining = conversations.filter((c) => c.id !== convId);
@@ -559,12 +570,19 @@ export default function ConversationPage() {
       setWorkflows([]);
       setViewMode("home");
     }
+    const patchPromise = apiRequest(`/conversations/${convId}`, {
+      method: "PATCH",
+      body: { status: "ARCHIVED" },
+    });
+    pendingArchivePromisesRef.current[convId] = patchPromise;
     try {
-      await apiRequest(`/conversations/${convId}`, { method: "PATCH", body: { status: "ARCHIVED" } });
-      await loadConversations(undefined, true);
+      await patchPromise;
+      await loadConversations(activeBrand?.id, true, threadViewStatus);
     } catch (err: any) {
       setError(err?.message || "Could not archive conversation.");
-      loadConversations(undefined, true);
+      await loadConversations(activeBrand?.id, true, threadViewStatus);
+    } finally {
+      delete pendingArchivePromisesRef.current[convId];
     }
   }
 
@@ -610,12 +628,19 @@ export default function ConversationPage() {
     const message = (textToSend ?? inputText).trim();
     if (!message) return;
 
+    const sentTextSnapshot = inputText;
+    const sentAttachmentIds = [...attachmentIds];
+    const sentAttachmentNames = [...attachmentNames];
     sendingRef.current = true;
     setSending(true);
     setError("");
     setViewMode("chat");
+    // Z47: Clear composer text & attachments immediately on EVERY send (including first send before conv creation)
     if (!regenerateReplyOnly) {
       setOptimisticUserPrompt(message);
+      setInputText("");
+      setAttachmentIds([]);
+      setAttachmentNames([]);
     }
     try {
       const convId = await ensureActiveConversationId(message.slice(0, 50));
@@ -646,7 +671,7 @@ export default function ConversationPage() {
         headers: { "Idempotency-Key": idempotencyKey },
         body: {
           message,
-          attachment_ids: attachmentIds,
+          attachment_ids: sentAttachmentIds,
           skip_clarification: skipClarification,
           allow_duplicate: allowDuplicate || regenerateReplyOnly,
           regenerate_reply: regenerateReplyOnly,
@@ -655,11 +680,6 @@ export default function ConversationPage() {
       });
 
       pendingSendKeyRef.current = null;
-      if (!regenerateReplyOnly) {
-        setInputText("");
-        setAttachmentIds([]);
-        setAttachmentNames([]);
-      }
       setOptimisticUserPrompt(null);
       if (sendRes?.workflow) {
         const launchedWf = sendRes.workflow;
@@ -683,6 +703,13 @@ export default function ConversationPage() {
       ]);
     } catch (err: any) {
       setOptimisticUserPrompt(null);
+      if (!regenerateReplyOnly && sentTextSnapshot) {
+        setInputText((cur) => (cur ? cur : sentTextSnapshot));
+        if (sentAttachmentIds.length > 0) {
+          setAttachmentIds((cur) => (cur.length ? cur : sentAttachmentIds));
+          setAttachmentNames((cur) => (cur.length ? cur : sentAttachmentNames));
+        }
+      }
       setError(err?.message || "Failed to send message.");
     } finally {
       sendingRef.current = false;

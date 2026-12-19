@@ -108,6 +108,8 @@ export default function PerformancePage() {
     platform: "LINKEDIN",
     label: "",
     campaignId: "",
+    periodStart: "",
+    periodEnd: "",
     impressions: "10000",
     reach: "7500",
     engagements: "420",
@@ -115,6 +117,8 @@ export default function PerformancePage() {
     leads: "14",
     spend: "350",
   });
+  const [importPeriodStart, setImportPeriodStart] = useState("");
+  const [importPeriodEnd, setImportPeriodEnd] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
   const [importingMetrics, setImportingMetrics] = useState(false);
   const analyzingRef = useRef(false);
@@ -200,8 +204,8 @@ export default function PerformancePage() {
     setImportingMetrics(true);
     setError("");
     setBanner("");
-    const today = new Date().toISOString().slice(0, 10);
-    const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+    const effectiveStart = (csvMode ? importPeriodStart : manualRow.periodStart).trim() || null;
+    const effectiveEnd = (csvMode ? importPeriodEnd : manualRow.periodEnd).trim() || null;
     try {
       await apiRequest("/performance/imports", {
         method: "POST",
@@ -209,14 +213,16 @@ export default function PerformancePage() {
           brandId: activeBrand.id,
           sourceType: csvMode ? "CSV" : "MANUAL",
           filename: csvMode && csvFilename ? csvFilename : undefined,
-          periodStart: monthAgo,
-          periodEnd: today,
+          periodStart: effectiveStart,
+          periodEnd: effectiveEnd,
           ...(csvMode
             ? { csvText }
             : {
                 rows: [
                   {
                     ...manualRow,
+                    periodStart: effectiveStart || undefined,
+                    periodEnd: effectiveEnd || undefined,
                     campaignId: manualRow.campaignId || undefined,
                   },
                 ],
@@ -416,7 +422,11 @@ export default function PerformancePage() {
     >
       <div className="flex gap-2 mb-5 border-b border-slate-200 pb-3">
         <button
-          onClick={() => setTab("metrics")}
+          onClick={() => {
+            setBanner("");
+            setError("");
+            setTab("metrics");
+          }}
           className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
             tab === "metrics"
               ? "bg-indigo-600 text-white"
@@ -427,7 +437,11 @@ export default function PerformancePage() {
           {loading ? "Performance Analytics" : `Performance Analytics (${metrics.length})`}
         </button>
         <button
-          onClick={() => setTab("simulation")}
+          onClick={() => {
+            setBanner("");
+            setError("");
+            setTab("simulation");
+          }}
           className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
             tab === "simulation"
               ? "bg-indigo-600 text-white"
@@ -942,6 +956,26 @@ export default function PerformancePage() {
                   onChange={(e) => setCsvText(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-xs"
                 />
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label className="block font-semibold mb-1 text-slate-600">Period Start (optional)</label>
+                    <input
+                      type="date"
+                      value={importPeriodStart}
+                      onChange={(e) => setImportPeriodStart(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1 text-slate-600">Period End (optional)</label>
+                    <input
+                      type="date"
+                      value={importPeriodEnd}
+                      onChange={(e) => setImportPeriodEnd(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                    />
+                  </div>
+                </div>
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-3 text-xs">
@@ -978,6 +1012,24 @@ export default function PerformancePage() {
                     value={manualRow.label}
                     onChange={(e) => setManualRow({ ...manualRow, label: e.target.value })}
                     placeholder="Launch Week"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1 text-slate-600">Period Start (optional)</label>
+                  <input
+                    type="date"
+                    value={manualRow.periodStart}
+                    onChange={(e) => setManualRow({ ...manualRow, periodStart: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1 text-slate-600">Period End (optional)</label>
+                  <input
+                    type="date"
+                    value={manualRow.periodEnd}
+                    onChange={(e) => setManualRow({ ...manualRow, periodEnd: e.target.value })}
                     className="w-full px-3 py-2 rounded-lg border border-slate-300"
                   />
                 </div>

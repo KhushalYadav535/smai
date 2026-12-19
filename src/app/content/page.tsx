@@ -288,6 +288,7 @@ export default function ContentStudioPage() {
   const [editing, setEditing] = useState(false);
   const [editCopy, setEditCopy] = useState("");
   const [editCta, setEditCta] = useState("");
+  const [editHashtags, setEditHashtags] = useState("");
   const [editSchedule, setEditSchedule] = useState("");
   const [editVariants, setEditVariants] = useState<any[]>([]);
   const [autoAdaptVariants, setAutoAdaptVariants] = useState(true);
@@ -538,11 +539,17 @@ export default function ContentStudioPage() {
     setBanner("");
     const shouldAutoSyncVariants = autoAdaptVariants && !variantsEditedManually;
     try {
+      const parsedHashtags = editHashtags
+        .split(/[\s,]+/)
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .map((t) => (t.startsWith("#") ? t : `#${t}`));
       const res = await apiRequest<{ contentItem: ContentItem }>(`/content/${activeItem.id}`, {
         method: "PATCH",
         body: {
           coreCopy: editCopy,
           cta: editCta,
+          hashtags: parsedHashtags,
           syncVariantsFromCore: shouldAutoSyncVariants,
           platformVariants: shouldAutoSyncVariants
             ? undefined
@@ -891,7 +898,11 @@ export default function ContentStudioPage() {
           return (
             <button
               key={t.id}
-              onClick={() => setTab(t.id as any)}
+              onClick={() => {
+                setBanner("");
+                setError("");
+                setTab(t.id as any);
+              }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 tab === t.id
                   ? "bg-indigo-600 text-white"
@@ -1324,6 +1335,7 @@ export default function ContentStudioPage() {
                       const savedPref = autoSyncPrefRef.current[activeItem.id];
                       setEditCopy(activeVersion.coreCopy);
                       setEditCta(activeVersion.cta || "");
+                      setEditHashtags((activeVersion.hashtags || []).join(" "));
                       setEditSchedule(activeItem.scheduledFor ? activeItem.scheduledFor.slice(0, 10) : "");
                       setEditVariants((activeVersion.platformVariants || []).map((v) => ({ ...v })));
                       setAutoAdaptVariants(savedPref !== undefined ? savedPref : true);
@@ -1425,6 +1437,17 @@ export default function ContentStudioPage() {
                       className="px-3 py-2 rounded-lg border border-slate-300 text-sm"
                     />
                   </div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-semibold text-slate-600">
+                      Hashtags (shown in UI and matched 1:1 in Export JSON)
+                    </label>
+                    <input
+                      value={editHashtags}
+                      onChange={(e) => setEditHashtags(e.target.value)}
+                      placeholder="#YourBrand #ProductTopic"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                    />
+                  </div>
                   {editVariants.length > 0 && (
                     <div className="space-y-2.5 pt-2 border-t border-slate-200">
                       <div className="flex items-center justify-between gap-2">
@@ -1524,6 +1547,19 @@ export default function ContentStudioPage() {
                       )}
                     </div>
                     <p className="text-xs text-slate-800 whitespace-pre-wrap">{activeVersion.coreCopy}</p>
+                    {Array.isArray(activeVersion.hashtags) && activeVersion.hashtags.length > 0 && (
+                      <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-slate-500">Hashtags (exported):</span>
+                        {activeVersion.hashtags.map((tag, idx) => (
+                          <span
+                            key={idx}
+                            className="text-[11px] px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-100 font-medium"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {/* Platform Variants */}

@@ -100,17 +100,20 @@ export default function StrategyPage() {
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [adoptedPositioningKey, setAdoptedPositioningKey] = useState<string | null>(null);
   const [confirmedAssumptionKeys, setConfirmedAssumptionKeys] = useState<Record<string, boolean>>({});
+  const [brainFacts, setBrainFacts] = useState<Array<{ title?: string; value?: string; adoptedFromType?: string | null; adoptedFromId?: string | null; adoptedFromVersion?: number | null; sourceRef?: string | null }>>([]);
 
   const loadStrategies = useCallback(async (silent = false) => {
     const brandId = activeBrand?.id;
     if (!brandId) return;
     if (!silent) setLoading(true);
     try {
-      const res = await apiRequest<{ strategies: StrategyRecord[] }>(
-        `/brands/${brandId}/strategies`
-      );
+      const [res, brainRes] = await Promise.all([
+        apiRequest<{ strategies: StrategyRecord[] }>(`/brands/${brandId}/strategies`),
+        apiRequest<{ facts?: any[] }>(`/brands/${brandId}/brain`).catch(() => ({ facts: [] })),
+      ]);
       setError("");
       setStrategies(res.strategies || []);
+      setBrainFacts(brainRes.facts || []);
       if (res.strategies.length > 0) {
         const currentSelected = selectedIdRef.current;
         const target = res.strategies.find((s) => s.id === currentSelected) || res.strategies[0];
@@ -355,12 +358,26 @@ export default function StrategyPage() {
     }
   }
 
+  const isPositioningPersistedInBrain = Boolean(
+    activeStrategy &&
+      activeVersion &&
+      (adoptedPositioningKey === `${activeStrategy.id}:${activeVersion.version}` ||
+        brainFacts.some(
+          (f) =>
+            (f.adoptedFromType === "STRATEGY" &&
+              f.adoptedFromId === activeStrategy.id &&
+              (!f.adoptedFromVersion || f.adoptedFromVersion === activeVersion.version)) ||
+            (activeVersion.positioning &&
+              String(f.value || "").trim().toLowerCase() === String(activeVersion.positioning).trim().toLowerCase())
+        ))
+  );
+
   async function adoptPositioningToBrain() {
     if (!activeStrategy || !activeVersion?.positioning || !activeBrand) return;
     const key = `${activeStrategy.id}:${activeVersion.version}`;
     setError("");
     try {
-      await apiRequest("/brain/adopt-artifact", {
+      const res = await apiRequest<{ fact?: any }>("/brain/adopt-artifact", {
         method: "POST",
         body: {
           brandId: activeBrand.id,
@@ -372,6 +389,7 @@ export default function StrategyPage() {
         },
       });
       setAdoptedPositioningKey(key);
+      if (res?.fact) setBrainFacts((prev) => [res.fact, ...prev]);
       setBanner("Adopted positioning line into Brand Brain (marked as agency-generated and confirmed by you).");
     } catch (err: any) {
       setError(err?.message || "Failed to adopt phrase.");
@@ -383,11 +401,12 @@ export default function StrategyPage() {
     const key = `${activeStrategy.id}:${activeVersion.version}:${assumptionIndex}`;
     setError("");
     try {
-      await apiRequest(`/strategies/${activeStrategy.id}/confirm-assumption`, {
+      const res = await apiRequest<{ fact?: any }>(`/strategies/${activeStrategy.id}/confirm-assumption`, {
         method: "POST",
         body: { assumptionIndex },
       });
       setConfirmedAssumptionKeys((prev) => ({ ...prev, [key]: true }));
+      if (res?.fact) setBrainFacts((prev) => [res.fact, ...prev]);
       setBanner(`Confirmed assumption #${assumptionIndex + 1} into Brand Brain.`);
     } catch (err: any) {
       setError(err?.message || "Failed to confirm assumption.");
@@ -723,11 +742,11 @@ export default function StrategyPage() {
                         </h4>
                         <button
                           type="button"
-                          disabled={adoptedPositioningKey === `${activeStrategy.id}:${activeVersion.version}`}
+                          disabled={isPositioningPersistedInBrain}
                           onClick={adoptPositioningToBrain}
                           className="text-[11px] font-semibold text-indigo-600 hover:underline disabled:text-emerald-700 disabled:no-underline disabled:cursor-default cursor-pointer"
                         >
-                          {adoptedPositioningKey === `${activeStrategy.id}:${activeVersion.version}`
+                          {isPositioningPersistedInBrain
                             ? "Adopted to Brain ✓"
                             : "Adopt to Brand Brain"}
                         </button>
@@ -804,7 +823,15 @@ export default function StrategyPage() {
                       <ul className="space-y-1 text-amber-800">
                         {(activeVersion.assumptions || []).map((a, i) => {
                           const aKey = `${activeStrategy.id}:${activeVersion.version}:${i}`;
-                          const confirmed = Boolean(confirmedAssumptionKeys[aKey]);
+                          const confirmed =
+                            Boolean(confirmedAssumptionKeys[aKey]) ||
+                            brainFacts.some(
+                              (f) =>
+                                (f.value && String(f.value).trim().toLowerCase() === String(a || "").trim().toLowerCase()) ||
+                                (f.adoptedFromType === "STRATEGY" &&
+                                  f.adoptedFromId === activeStrategy.id &&
+                                  String(f.sourceRef || "").includes(`assumption:${i}`))
+                            );
                           return (
                             <li key={i} className="flex items-center justify-between gap-2">
                               <span>• Assumption: {a}</span>
