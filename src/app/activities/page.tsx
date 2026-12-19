@@ -354,16 +354,36 @@ export default function ActivitiesPage() {
 
   async function resumeWorkflow(id: string, explicitChannels?: string[]) {
     setError("");
+    setActivities((prev) =>
+      prev.map((act) =>
+        act.id === id
+          ? {
+              ...act,
+              isPaused: false,
+              pauseReason: undefined,
+              status: "READY",
+            }
+          : act
+      )
+    );
     try {
-      await apiRequest(`/activities/${id}/resume`, {
+      const res = await apiRequest<{ activity?: Partial<ActivityWorkflow> }>(`/activities/${id}/resume`, {
         method: "POST",
         body: explicitChannels?.length ? { channels: explicitChannels } : {},
       });
+      if (res?.activity) {
+        setActivities((prev) =>
+          prev.map((act) =>
+            act.id === id ? { ...act, ...res.activity, isPaused: false, pauseReason: undefined } : act
+          )
+        );
+      }
       setBanner("Workflow resumed and queued for execution.");
       setTimeout(() => loadAll(false, true), 1200);
-      await loadAll();
+      await loadAll(false, true);
     } catch (err: any) {
       setError(err?.message || "Resume failed.");
+      await loadAll(false, true);
     }
   }
 

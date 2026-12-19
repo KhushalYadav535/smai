@@ -12,6 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { apiRequest } from "@/lib/api";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -147,6 +148,13 @@ export default function PerformancePage() {
   const [simulating, setSimulating] = useState(false);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    action: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const loadData = useCallback(async (silent = false) => {
     if (!activeBrand?.id) return;
@@ -285,39 +293,59 @@ export default function PerformancePage() {
     }
   }
 
-  async function deleteMetric(metricId: string) {
+  function deleteMetric(metricId: string) {
     if (isDeleting(metricId)) return;
-    markDeleting(metricId, true);
-    setError("");
-    setMetrics((prev) => prev.filter((m) => m.id !== metricId));
-    setInsights([]);
-    try {
-      await apiRequest(`/performance/metrics/${metricId}`, { method: "DELETE" });
-      setBanner("Metric record deleted.");
-      await loadData(true);
-    } catch (err: any) {
-      setError(err?.message || "Failed to delete metric record.");
-      loadData(true);
-    } finally {
-      markDeleting(metricId, false);
-    }
+    const m = metrics.find((x) => x.id === metricId);
+    setConfirmState({
+      title: "Delete Metric Record",
+      description: `Delete metric record "${m?.label || m?.platform || "this row"}"? This cannot be undone.`,
+      confirmLabel: "Delete Metric",
+      action: async () => {
+        if (isDeleting(metricId)) return;
+        markDeleting(metricId, true);
+        setError("");
+        setBanner("");
+        setMetrics((prev) => prev.filter((x) => x.id !== metricId));
+        setInsights([]);
+        try {
+          await apiRequest(`/performance/metrics/${metricId}`, { method: "DELETE" });
+          setBanner("Metric record deleted.");
+          await loadData(true);
+        } catch (err: any) {
+          setError(err?.message || "Failed to delete metric record.");
+          loadData(true);
+        } finally {
+          markDeleting(metricId, false);
+        }
+      },
+    });
   }
 
-  async function deleteSimulation(simulationId: string) {
+  function deleteSimulation(simulationId: string) {
     if (isDeleting(simulationId)) return;
-    markDeleting(simulationId, true);
-    setError("");
-    setSimulations((prev) => prev.filter((s) => s.id !== simulationId));
-    try {
-      await apiRequest(`/ad-simulations/${simulationId}`, { method: "DELETE" });
-      setBanner("Ad simulation deleted.");
-      await loadData(true);
-    } catch (err: any) {
-      setError(err?.message || "Failed to delete ad simulation.");
-      loadData(true);
-    } finally {
-      markDeleting(simulationId, false);
-    }
+    const sim = simulations.find((s) => s.id === simulationId);
+    setConfirmState({
+      title: "Delete Ad Simulation",
+      description: `Delete ad simulation "${sim?.channel || "this scenario"}"? This cannot be undone.`,
+      confirmLabel: "Delete Simulation",
+      action: async () => {
+        if (isDeleting(simulationId)) return;
+        markDeleting(simulationId, true);
+        setError("");
+        setBanner("");
+        setSimulations((prev) => prev.filter((s) => s.id !== simulationId));
+        try {
+          await apiRequest(`/ad-simulations/${simulationId}`, { method: "DELETE" });
+          setBanner("Ad simulation deleted.");
+          await loadData(true);
+        } catch (err: any) {
+          setError(err?.message || "Failed to delete ad simulation.");
+          loadData(true);
+        } finally {
+          markDeleting(simulationId, false);
+        }
+      },
+    });
   }
 
   const totals = metrics.reduce(
@@ -995,6 +1023,26 @@ export default function PerformancePage() {
           </form>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ""}
+        description={confirmState?.description || ""}
+        confirmLabel={confirmState?.confirmLabel || "Confirm"}
+        busy={confirmBusy}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmState(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmState) return;
+          setConfirmBusy(true);
+          try {
+            await confirmState.action();
+          } finally {
+            setConfirmBusy(false);
+            setConfirmState(null);
+          }
+        }}
+      />
     </AppShell>
   );
 }

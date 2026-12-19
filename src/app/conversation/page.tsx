@@ -44,6 +44,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { apiRequest } from "@/lib/api";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -216,6 +217,8 @@ export default function ConversationPage() {
   const [voiceNote, setVoiceNote] = useState("");
   const [error, setError] = useState("");
   const [apiCommit, setApiCommit] = useState<string | null>(null);
+  const [confirmDeleteConv, setConfirmDeleteConv] = useState<{ id: string; title: string } | null>(null);
+  const [deletingConv, setDeletingConv] = useState(false);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -267,10 +270,10 @@ export default function ConversationPage() {
       }
     }
     document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("keydown", handleEsc);
+    window.addEventListener("keydown", handleEsc, true);
     return () => {
       document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("keydown", handleEsc);
+      window.removeEventListener("keydown", handleEsc, true);
     };
   }, []);
 
@@ -565,9 +568,16 @@ export default function ConversationPage() {
     }
   }
 
-  async function deleteConversation(convId: string) {
+  function deleteConversation(convId: string) {
+    const title = conversations.find((c) => c.id === convId)?.title || "this conversation";
+    setConfirmDeleteConv({ id: convId, title });
+  }
+
+  async function executeDeleteConversation(convId: string) {
+    setDeletingConv(true);
     setError("");
     const remaining = conversations.filter((c) => c.id !== convId);
+    convLoadSeqRef.current += 1;
     setConversations(remaining);
     if (activeConvIdRef.current === convId) {
       activeConvIdRef.current = null;
@@ -582,6 +592,8 @@ export default function ConversationPage() {
     } catch (err: any) {
       setError(err?.message || "Could not delete conversation.");
       loadConversations(undefined, true);
+    } finally {
+      setDeletingConv(false);
     }
   }
 
@@ -851,6 +863,13 @@ export default function ConversationPage() {
             <button
               type="button"
               onClick={() => setThreadMenuOpen((o) => !o)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setThreadMenuOpen(false);
+                }
+              }}
               aria-label="Thread menu"
               aria-expanded={threadMenuOpen}
               aria-haspopup="menu"
@@ -889,7 +908,15 @@ export default function ConversationPage() {
         {threadMenuOpen && (
           <div
             role="menu"
+            tabIndex={-1}
             aria-label="Thread options"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setThreadMenuOpen(false);
+              }
+            }}
             className="absolute right-2 top-8 w-52 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1 text-xs"
           >
             <button
@@ -2135,6 +2162,23 @@ export default function ConversationPage() {
           </main>
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteConv)}
+        title="Delete Conversation"
+        description={`Delete thread "${confirmDeleteConv?.title || "this conversation"}"? This cannot be undone.`}
+        confirmLabel="Delete Thread"
+        busy={deletingConv}
+        onCancel={() => {
+          if (!deletingConv) setConfirmDeleteConv(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmDeleteConv) return;
+          const target = confirmDeleteConv.id;
+          await executeDeleteConversation(target);
+          setConfirmDeleteConv(null);
+        }}
+      />
     </div>
   );
 }

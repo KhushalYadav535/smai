@@ -277,6 +277,10 @@ export default function BrandsPage() {
   }, [tenant?.communicationCadence, tenant?.retentionDays]);
 
   useEffect(() => {
+    const isAdminTab = tabRef.current === "org" || tabRef.current === "team";
+    if (!isAdminTab) {
+      setLoading(true);
+    }
     setFacts([]);
     setDocuments([]);
     setPermissions(null);
@@ -284,7 +288,6 @@ export default function BrandsPage() {
     setSocialAccounts([]);
     setReadiness(null);
     setBrandMembers([]);
-    const isAdminTab = tabRef.current === "org" || tabRef.current === "team";
     loadBrandWorkspace(isAdminTab && !loading);
     if (isAdminTab) {
       loadAdminData();
@@ -326,6 +329,19 @@ export default function BrandsPage() {
       });
       if (res.fact) {
         setFacts((prev) => [res.fact!, ...prev.filter((f) => f.id !== res.fact!.id)]);
+        if (factForm.category === "OBJECTIVE") {
+          setReadiness((prev: any) =>
+            prev?.gates?.strategy
+              ? {
+                  ...prev,
+                  gates: {
+                    ...prev.gates,
+                    strategy: { ...prev.gates.strategy, ready: true },
+                  },
+                }
+              : prev
+          );
+        }
       }
       setFactOpen(false);
       setFactForm({ scopeType: "BRAND", category: "PROFILE", key: "", title: "", value: "" });
@@ -740,15 +756,24 @@ export default function BrandsPage() {
     }
   }
 
-  async function disconnectSocialAccount(accountId: string) {
+  function disconnectSocialAccount(accountId: string) {
     if (!activeBrand) return;
-    try {
-      await apiRequest(`/brands/${activeBrand.id}/social-accounts/${accountId}`, { method: "DELETE" });
-      setBanner("Social account disconnected.");
-      await loadBrandWorkspace(true);
-    } catch (err: any) {
-      setError(err?.message || "Failed to disconnect social account.");
-    }
+    const acc = socialAccounts.find((a) => a.id === accountId);
+    const targetBrandId = activeBrand.id;
+    setConfirmState({
+      title: "Disconnect Social Account",
+      description: `Disconnect ${acc?.platform || "social"} account ${acc?.accountHandle || ""}?`,
+      confirmLabel: "Disconnect",
+      action: async () => {
+        try {
+          await apiRequest(`/brands/${targetBrandId}/social-accounts/${accountId}`, { method: "DELETE" });
+          setBanner("Social account disconnected.");
+          await loadBrandWorkspace(true);
+        } catch (err: any) {
+          setError(err?.message || "Failed to disconnect social account.");
+        }
+      },
+    });
   }
 
   async function inviteTeamMember(e: React.FormEvent) {
@@ -989,52 +1014,79 @@ export default function BrandsPage() {
     }
   }
 
-  async function deleteFact(factId: string) {
+  function deleteFact(factId: string) {
     if (isDeleting(factId)) return;
-    markDeleting(factId, true);
-    setError("");
-    setFacts((prev) => prev.filter((f) => f.id !== factId));
-    try {
-      await apiRequest(`/brain/facts/${factId}`, { method: "DELETE" });
-      setBanner("Brain fact deleted.");
-    } catch (err: any) {
-      setError(err?.message || "Failed to delete fact.");
-      loadBrandWorkspace(true);
-    } finally {
-      markDeleting(factId, false);
-    }
+    const factTitle = facts.find((f) => f.id === factId)?.title || "this Brain fact";
+    setConfirmState({
+      title: "Delete Brain Fact",
+      description: `Delete Brain fact "${factTitle}"? This cannot be undone.`,
+      confirmLabel: "Delete Fact",
+      action: async () => {
+        if (isDeleting(factId)) return;
+        markDeleting(factId, true);
+        setError("");
+        setFacts((prev) => prev.filter((f) => f.id !== factId));
+        try {
+          await apiRequest(`/brain/facts/${factId}`, { method: "DELETE" });
+          setBanner("Brain fact deleted.");
+        } catch (err: any) {
+          setError(err?.message || "Failed to delete fact.");
+          loadBrandWorkspace(true);
+        } finally {
+          markDeleting(factId, false);
+        }
+      },
+    });
   }
 
-  async function deleteDocument(docId: string) {
+  function deleteDocument(docId: string) {
     if (isDeleting(docId)) return;
-    markDeleting(docId, true);
-    setError("");
-    setDocuments((prev) => prev.filter((d) => d.id !== docId));
-    try {
-      await apiRequest(`/knowledge/documents/${docId}`, { method: "DELETE" });
-      setBanner("Knowledge document deleted.");
-    } catch (err: any) {
-      setError(err?.message || "Failed to delete document.");
-      loadBrandWorkspace(true);
-    } finally {
-      markDeleting(docId, false);
-    }
+    const docTitle = documents.find((d) => d.id === docId)?.title || "this knowledge document";
+    setConfirmState({
+      title: "Delete Knowledge Document",
+      description: `Delete document "${docTitle}"? This cannot be undone.`,
+      confirmLabel: "Delete Document",
+      action: async () => {
+        if (isDeleting(docId)) return;
+        markDeleting(docId, true);
+        setError("");
+        setDocuments((prev) => prev.filter((d) => d.id !== docId));
+        try {
+          await apiRequest(`/knowledge/documents/${docId}`, { method: "DELETE" });
+          setBanner("Knowledge document deleted.");
+        } catch (err: any) {
+          setError(err?.message || "Failed to delete document.");
+          loadBrandWorkspace(true);
+        } finally {
+          markDeleting(docId, false);
+        }
+      },
+    });
   }
 
-  async function deleteResearchJob(jobId: string) {
+  function deleteResearchJob(jobId: string) {
     if (isDeleting(jobId)) return;
-    markDeleting(jobId, true);
-    setError("");
-    setResearchJobs((prev) => prev.filter((j) => j.id !== jobId));
-    try {
-      await apiRequest(`/research-jobs/${jobId}`, { method: "DELETE" });
-      setBanner("Research job deleted.");
-    } catch (err: any) {
-      setError(err?.message || "Failed to delete research job.");
-      loadBrandWorkspace(true);
-    } finally {
-      markDeleting(jobId, false);
-    }
+    const job = researchJobs.find((j) => j.id === jobId);
+    setConfirmState({
+      title: "Delete Research Job",
+      description: `Delete research job "${job?.question || "this job"}" and its findings? This cannot be undone.`,
+      confirmLabel: "Delete Research",
+      action: async () => {
+        if (isDeleting(jobId)) return;
+        markDeleting(jobId, true);
+        setError("");
+        setResearchJobs((prev) => prev.filter((j) => j.id !== jobId));
+        try {
+          await apiRequest(`/research-jobs/${jobId}`, { method: "DELETE" });
+          setBanner("Research job deleted.");
+        } catch (err: any) {
+          setError(err?.message || "Failed to delete research job.");
+          loadBrandWorkspace(true);
+        } finally {
+          markDeleting(jobId, false);
+        }
+      },
+    });
   }
 
   function deleteBrand(brand: { id: string; name: string }) {

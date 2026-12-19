@@ -691,21 +691,30 @@ export default function ContentStudioPage() {
     }
   }
 
-  async function deleteAsset(assetId: string) {
+  function deleteAsset(assetId: string) {
     if (isDeleting(assetId)) return;
-    markDeleting(assetId, true);
-    setError("");
-    setAssets((prev) => prev.filter((a) => a.id !== assetId));
-    try {
-      await apiRequest(`/assets/${assetId}`, { method: "DELETE" });
-      setBanner("Creative asset deleted.");
-      loadContent(true);
-    } catch (err: any) {
-      setError(err?.message || "Failed to delete asset.");
-      loadContent(true);
-    } finally {
-      markDeleting(assetId, false);
-    }
+    const assetName = assets.find((a) => a.id === assetId)?.originalFilename || "this creative asset";
+    setConfirmState({
+      title: "Delete Creative Asset",
+      description: `Delete creative asset "${assetName}"? This cannot be undone.`,
+      confirmLabel: "Delete Asset",
+      action: async () => {
+        if (isDeleting(assetId)) return;
+        markDeleting(assetId, true);
+        setError("");
+        setAssets((prev) => prev.filter((a) => a.id !== assetId));
+        try {
+          await apiRequest(`/assets/${assetId}`, { method: "DELETE" });
+          setBanner("Creative asset deleted.");
+          loadContent(true);
+        } catch (err: any) {
+          setError(err?.message || "Failed to delete asset.");
+          loadContent(true);
+        } finally {
+          markDeleting(assetId, false);
+        }
+      },
+    });
   }
 
   async function regenerateVariants() {
@@ -1915,7 +1924,7 @@ export default function ContentStudioPage() {
                 };
                 await apiRequest(`/content-plans/${editingSlot.planId}`, {
                   method: "PATCH",
-                  body: { slots: baseSlots },
+                  body: { calendarItems: baseSlots },
                 });
                 setEditingSlot(null);
                 setBanner("Content plan slot updated.");

@@ -12,6 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { apiRequest } from "@/lib/api";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -49,6 +50,13 @@ export default function ResponsesPage() {
   const savingRef = useRef(false);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    action: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const [form, setForm] = useState({
     platform: "LINKEDIN",
@@ -187,15 +195,23 @@ export default function ResponsesPage() {
     setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 2000);
   }
 
-  async function deleteInteraction(id: string) {
-    try {
-      setInteractions((prev) => prev.filter((it) => it.id !== id));
-      await apiRequest(`/interactions/${id}`, { method: "DELETE" });
-      setBanner("Interaction deleted.");
-    } catch (err: any) {
-      setError(err?.message || "Failed to delete interaction.");
-      loadInteractions(true);
-    }
+  function deleteInteraction(id: string) {
+    const target = interactions.find((it) => it.id === id);
+    setConfirmState({
+      title: "Delete Interaction",
+      description: `Delete interaction from "${target?.authorName || "this contact"}"? This cannot be undone.`,
+      confirmLabel: "Delete Interaction",
+      action: async () => {
+        try {
+          setInteractions((prev) => prev.filter((it) => it.id !== id));
+          await apiRequest(`/interactions/${id}`, { method: "DELETE" });
+          setBanner("Interaction deleted.");
+        } catch (err: any) {
+          setError(err?.message || "Failed to delete interaction.");
+          loadInteractions(true);
+        }
+      },
+    });
   }
 
   return (
@@ -485,6 +501,26 @@ export default function ResponsesPage() {
         </div>
       )}
 
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ""}
+        description={confirmState?.description || ""}
+        confirmLabel={confirmState?.confirmLabel || "Confirm"}
+        busy={confirmBusy}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmState(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmState) return;
+          setConfirmBusy(true);
+          try {
+            await confirmState.action();
+          } finally {
+            setConfirmBusy(false);
+            setConfirmState(null);
+          }
+        }}
+      />
     </AppShell>
   );
 }

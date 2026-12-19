@@ -14,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { apiRequest } from "@/lib/api";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -90,6 +91,13 @@ export default function StrategyPage() {
   const [feedbackRating, setFeedbackRating] = useState<"POSITIVE" | "NEGATIVE" | "CORRECTION">("CORRECTION");
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    action: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [adoptedPositioningKey, setAdoptedPositioningKey] = useState<string | null>(null);
   const [confirmedAssumptionKeys, setConfirmedAssumptionKeys] = useState<Record<string, boolean>>({});
 
@@ -279,30 +287,39 @@ export default function StrategyPage() {
     }
   }
 
-  async function deleteStrategy(strategyId: string) {
+  function deleteStrategy(strategyId: string) {
     if (deletingRef.current) return;
-    deletingRef.current = true;
-    setDeletingId(strategyId);
-    setError("");
-    setBanner("");
-    try {
-      const wasInReview = strategies.find((s) => s.id === strategyId)?.status === "IN_REVIEW";
-      await apiRequest(`/strategies/${strategyId}`, { method: "DELETE" });
-      if (selectedId === strategyId) {
-        setSelectedId(null);
-        setSelectedVersionNum(null);
-      }
-      setStrategies((prev) => prev.filter((s) => s.id !== strategyId));
-      if (wasInReview && activeBrand?.id) adjustPendingApprovals(activeBrand.id, -1);
-      setBanner("Marketing strategy deleted.");
-      loadStrategies(true);
-      refreshWorkspace().catch(() => {});
-    } catch (err: any) {
-      setError(err?.message || "Failed to delete strategy.");
-    } finally {
-      deletingRef.current = false;
-      setDeletingId(null);
-    }
+    const stratTitle = strategies.find((s) => s.id === strategyId)?.title || "this strategy";
+    setConfirmState({
+      title: "Delete Marketing Strategy",
+      description: `Delete strategy "${stratTitle}" and all its versions? This cannot be undone.`,
+      confirmLabel: "Delete Strategy",
+      action: async () => {
+        if (deletingRef.current) return;
+        deletingRef.current = true;
+        setDeletingId(strategyId);
+        setError("");
+        setBanner("");
+        try {
+          const wasInReview = strategies.find((s) => s.id === strategyId)?.status === "IN_REVIEW";
+          await apiRequest(`/strategies/${strategyId}`, { method: "DELETE" });
+          if (selectedId === strategyId) {
+            setSelectedId(null);
+            setSelectedVersionNum(null);
+          }
+          setStrategies((prev) => prev.filter((s) => s.id !== strategyId));
+          if (wasInReview && activeBrand?.id) adjustPendingApprovals(activeBrand.id, -1);
+          setBanner("Marketing strategy deleted.");
+          loadStrategies(true);
+          refreshWorkspace().catch(() => {});
+        } catch (err: any) {
+          setError(err?.message || "Failed to delete strategy.");
+        } finally {
+          deletingRef.current = false;
+          setDeletingId(null);
+        }
+      },
+    });
   }
 
   async function submitForApproval() {
@@ -957,6 +974,26 @@ export default function StrategyPage() {
           </form>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ""}
+        description={confirmState?.description || ""}
+        confirmLabel={confirmState?.confirmLabel || "Confirm"}
+        busy={confirmBusy}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmState(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmState) return;
+          setConfirmBusy(true);
+          try {
+            await confirmState.action();
+          } finally {
+            setConfirmBusy(false);
+            setConfirmState(null);
+          }
+        }}
+      />
     </AppShell>
   );
 }
