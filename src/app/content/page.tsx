@@ -273,6 +273,7 @@ export default function ContentStudioPage() {
   selectedIdRef.current = selectedId;
   const [selectedVer, setSelectedVer] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadedBrandId, setLoadedBrandId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [generatingPlan, setGeneratingPlan] = useState(false);
@@ -381,6 +382,7 @@ export default function ContentStudioPage() {
       setItems(contentRes.contentItems || []);
       setAssets(assetsRes.assets || []);
       setContentPlans(plansRes.contentPlans || []);
+      setLoadedBrandId(brandId);
       if (contentRes.contentItems.length > 0) {
         const currentSelected = selectedIdRef.current;
         const target =
@@ -422,24 +424,33 @@ export default function ContentStudioPage() {
     setBanner("");
     try {
       const submittedForApproval = Boolean(form.submitForApproval);
-      const res = await apiRequest<{ contentItem: ContentItem }>(
-        `/brands/${activeBrand.id}/content`,
-        {
-          method: "POST",
-          body: {
-            ...form,
-            platforms: Array.from(new Set(form.platforms)),
-            scheduledFor: form.scheduledFor || null,
-          },
-        }
-      );
+      const res = await apiRequest<{
+        contentItem: ContentItem;
+        autonomy?: { autoApproved?: boolean; autonomyLevel?: string; queuedJobs?: any[] };
+      }>(`/brands/${activeBrand.id}/content`, {
+        method: "POST",
+        body: {
+          ...form,
+          platforms: Array.from(new Set(form.platforms)),
+          scheduledFor: form.scheduledFor || null,
+        },
+      });
       setCreateOpen(false);
       setForm({ ...form, topic: "", objective: "" });
       setItems((prev) => [res.contentItem, ...prev.filter((i) => i.id !== res.contentItem.id)]);
       setSelectedId(res.contentItem.id);
       setSelectedVer(res.contentItem.currentVersion);
-      setBanner(`Created "${res.contentItem.topic}" v${res.contentItem.currentVersion}.`);
-      if (submittedForApproval) adjustPendingApprovals(activeBrand.id, 1);
+      if (res.autonomy?.autoApproved) {
+        const queuedCount = Array.isArray(res.autonomy.queuedJobs) ? res.autonomy.queuedJobs.length : 0;
+        setBanner(
+          `Auto-approved (${res.autonomy.autonomyLevel}) — "${res.contentItem.topic}" v${res.contentItem.currentVersion}${
+            queuedCount > 0 ? ` and queued ${queuedCount} publish job(s).` : "."
+          }`
+        );
+      } else {
+        setBanner(`Created "${res.contentItem.topic}" v${res.contentItem.currentVersion}.`);
+        if (submittedForApproval) adjustPendingApprovals(activeBrand.id, 1);
+      }
       loadContent(true);
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
@@ -464,7 +475,7 @@ export default function ContentStudioPage() {
       }
       fd.append("runAiAnalysis", "true");
 
-      const uploadRes = await apiRequest<{ asset?: CreativeAsset }>("/assets/upload", {
+      const uploadRes = await apiRequest<{ asset?: CreativeAsset; deduplicated?: boolean }>("/assets/upload", {
         method: "POST",
         body: fd,
         isFormData: true,
@@ -488,7 +499,9 @@ export default function ContentStudioPage() {
         }
       }
       setBanner(
-        attachToItem && activeItem
+        uploadRes.deduplicated
+          ? "Identical asset already exists — reused."
+          : attachToItem && activeItem
           ? `Attached "${file.name}" to "${activeItem.topic}".`
           : `Uploaded "${file.name}" with draft AI caption & tag suggestions.`
       );
@@ -814,28 +827,43 @@ export default function ContentStudioPage() {
     setBanner("");
     try {
       const submitRes = await apiRequest<{
+        status?: string;
+        autonomy?: { autoApproved?: boolean; autonomyLevel?: string; queuedJobs?: any[] };
         qualityGate?: { warnings?: string[]; status?: string };
       }>(`/content/${targetItem.id}/submit`, { method: "POST" });
+      const wasAutoApproved = Boolean(submitRes?.autonomy?.autoApproved || submitRes?.status === "APPROVED");
+      const nextStatus = wasAutoApproved ? "APPROVED" : "IN_REVIEW";
       setItems((prev) =>
         prev.map((i) =>
           i.id === targetItem.id
             ? {
                 ...i,
-                status: "IN_REVIEW",
+                status: nextStatus,
                 versions: (i.versions || []).map((v) =>
-                  v.version === targetItem.currentVersion ? { ...v, status: "IN_REVIEW" } : v
+                  v.version === targetItem.currentVersion ? { ...v, status: nextStatus } : v
                 ),
               }
             : i
         )
       );
       const warns = submitRes?.qualityGate?.warnings || [];
-      setBanner(
-        warns.length > 0
-          ? `Submitted v${targetItem.currentVersion} for approval. QA warnings: ${warns.join(" · ")}`
-          : `Submitted v${targetItem.currentVersion} for approval.`
-      );
-      adjustPendingApprovals(targetBrandId, 1);
+      if (wasAutoApproved) {
+        const queuedCount = Array.isArray(submitRes?.autonomy?.queuedJobs)
+          ? submitRes.autonomy.queuedJobs.length
+          : 0;
+        setBanner(
+          `Auto-approved (${submitRes?.autonomy?.autonomyLevel || "L2+"}) — v${targetItem.currentVersion} passed QA${
+            queuedCount > 0 ? ` and queued ${queuedCount} publish job(s).` : "."
+          }`
+        );
+      } else {
+        setBanner(
+          warns.length > 0
+            ? `Submitted v${targetItem.currentVersion} for approval. QA warnings: ${warns.join(" · ")}`
+            : `Submitted v${targetItem.currentVersion} for approval.`
+        );
+        adjustPendingApprovals(targetBrandId, 1);
+      }
       await loadContent(true);
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
@@ -892,8 +920,8 @@ export default function ContentStudioPage() {
       {/* Tabs */}
       <div className="flex flex-wrap items-center gap-2 mb-5 border-b border-slate-200 pb-3">
         {[
-          { id: "library", label: loading ? "Content Library" : `Content Library (${items.length})`, icon: PenTool },
-          { id: "plans", label: loading ? "Content Plans" : `Content Plans (${contentPlans.length})`, icon: Sparkles },
+          { id: "library", label: loading || (activeBrand && loadedBrandId !== activeBrand.id) ? "Content Library" : `Content Library (${items.length})`, icon: PenTool },
+          { id: "plans", label: loading || (activeBrand && loadedBrandId !== activeBrand.id) ? "Content Plans" : `Content Plans (${contentPlans.length})`, icon: Sparkles },
           { id: "calendar", label: "Content Calendar", icon: Calendar },
           { id: "assets", label: loading ? "Creative Assets" : `Creative Assets (${assets.length})`, icon: ImageIcon },
         ].map((t) => {
@@ -957,7 +985,7 @@ export default function ContentStudioPage() {
         </div>
       )}
 
-      {loading ? (
+      {loading || (activeBrand && loadedBrandId !== activeBrand.id) ? (
         <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-500">
           <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2 text-indigo-600" />
           Loading Content Studio...

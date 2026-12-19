@@ -138,6 +138,7 @@ const SIDEBAR_NAV_ITEMS = [
   { href: "/content", label: "Content Studio", icon: PenTool },
   { href: "/responses", label: "Response Management", icon: MessagesSquare },
   { href: "/performance", label: "Performance", icon: BarChart3 },
+  { href: "/automation", label: "Automation & Queue", icon: Sparkles },
   { href: "/activities", label: "Agency Activities", icon: Activity },
   { href: "/brands", label: "Business & Brands", icon: Building2 },
 ];
@@ -148,6 +149,7 @@ const WORKSPACE_GRID_ITEMS = [
   { href: "/content", label: "Content Studio", icon: ImageIcon },
   { href: "/responses", label: "Responses", icon: MessagesSquare },
   { href: "/performance", label: "Performance", icon: BarChart3 },
+  { href: "/automation", label: "Automation", icon: Sparkles },
   { href: "/brands", label: "Business & Brands", icon: Building2 },
 ];
 

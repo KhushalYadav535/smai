@@ -426,6 +426,16 @@ export default function ActivitiesPage() {
           comments: batchComment.trim() || undefined,
         },
       });
+      const okMap = new Map<string, string>();
+      for (const r of res.results || []) {
+        if (r.status === "OK") okMap.set(r.approvalId, r.decision || decision);
+      }
+      if (okMap.size > 0) {
+        setApprovals((prev) =>
+          prev.map((a) => (okMap.has(a.id) ? { ...a, status: okMap.get(a.id) as any } : a))
+        );
+        if (activeBrand?.id) adjustPendingApprovals(activeBrand.id, -okMap.size);
+      }
       setBatchResults(res.results || []);
       setSelectedApprovalIds([]);
       setBatchComment("");
@@ -624,9 +634,9 @@ export default function ActivitiesPage() {
     >
       <div className="flex flex-wrap gap-2 mb-5 border-b border-slate-200 pb-3">
         {[
-          { id: "activities", label: loading ? "Activities" : `Activities (${activities.length})`, icon: Activity },
-          { id: "approvals", label: loading ? "Approvals Queue" : `Approvals Queue (${pendingApprovalsCount} pending)`, icon: ShieldCheck },
-          { id: "learning", label: loading ? "Learning & Skills" : `Learning & Skills (${skills.length})`, icon: Cpu },
+          { id: "activities", label: loading || (activeBrand && loadedBrandRef.current !== activeBrand.id) ? "Activities" : `Activities (${activities.length})`, icon: Activity },
+          { id: "approvals", label: loading || (activeBrand && loadedBrandRef.current !== activeBrand.id) ? "Approvals Queue" : `Approvals Queue (${pendingApprovalsCount} pending)`, icon: ShieldCheck },
+          { id: "learning", label: loading || (activeBrand && loadedBrandRef.current !== activeBrand.id) ? "Learning & Skills" : `Learning & Skills (${skills.length})`, icon: Cpu },
           { id: "audit", label: "Audit Trail", icon: History },
         ].map((t) => {
           const Icon = t.icon;
@@ -670,7 +680,7 @@ export default function ActivitiesPage() {
         </div>
       )}
 
-      {loading ? (
+      {loading || (activeBrand && loadedBrandRef.current !== activeBrand.id) ? (
         <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-500">
           <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2 text-indigo-600" />
           Loading activity center...
@@ -972,6 +982,11 @@ export default function ActivitiesPage() {
                         {app.objectType} v{app.objectVersion}
                       </span>
                       <StatusBadge status={app.status} />
+                      {String((app as any).policy || "").startsWith("AUTO_APPROVED_") && (
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold">
+                          Auto-approved ({String((app as any).policy).replace("AUTO_APPROVED_", "")})
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-slate-600">{app.summary}</p>
                     {app.decisions?.length > 0 && (

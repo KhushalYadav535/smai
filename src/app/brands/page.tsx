@@ -877,46 +877,54 @@ export default function BrandsPage() {
   async function saveGovernancePreferences(e: React.FormEvent) {
     e.preventDefault();
     if (savingPolicyRef.current) return;
-    savingPolicyRef.current = true;
-    setSavingPolicy(true);
-    setError("");
-    setBanner("");
     const nextCadence = cadenceInput;
     const nextRetention = Number(retentionDaysInput || 365);
-    try {
-      const res = await apiRequest<{
-        tenant?: {
-          communicationCadence?: "CONSERVATIVE" | "BALANCED" | "PROACTIVE";
-          retentionDays?: number;
-        };
-      }>("/tenant/preferences", {
-        method: "PATCH",
-        body: {
-          communicationCadence: nextCadence,
-          retentionDays: nextRetention,
-        },
-      });
-      const savedCadence = res?.tenant?.communicationCadence || nextCadence;
-      const savedRetention = res?.tenant?.retentionDays ?? nextRetention;
-      setCadenceInput(savedCadence);
-      setRetentionDaysInput(String(savedRetention));
-      setRetentionInfo((prev) =>
-        prev
-          ? { ...prev, communicationCadence: savedCadence, retentionDays: savedRetention }
-          : { retentionDays: savedRetention, expiredArchivedConversations: 0, communicationCadence: savedCadence }
-      );
-      updateTenantInfo({
-        communicationCadence: savedCadence,
-        retentionDays: savedRetention,
-      });
-      setBanner(`Saved Tenant Policy: ${savedCadence} / ${savedRetention} days.`);
-      await Promise.all([refreshWorkspace().catch(() => {}), loadAdminData()]);
-    } catch (err: any) {
-      setError(err?.message || "Failed to update governance preferences.");
-    } finally {
-      savingPolicyRef.current = false;
-      setSavingPolicy(false);
-    }
+    setConfirmState({
+      title: "Confirm Tenant Policy Update",
+      description: `Update tenant governance policy to ${nextCadence} communication cadence and ${nextRetention}-day archive retention?`,
+      confirmLabel: "Confirm & Save Policy",
+      action: async () => {
+        if (savingPolicyRef.current) return;
+        savingPolicyRef.current = true;
+        setSavingPolicy(true);
+        setError("");
+        setBanner("");
+        try {
+          const res = await apiRequest<{
+            tenant?: {
+              communicationCadence?: "CONSERVATIVE" | "BALANCED" | "PROACTIVE";
+              retentionDays?: number;
+            };
+          }>("/tenant/preferences", {
+            method: "PATCH",
+            body: {
+              communicationCadence: nextCadence,
+              retentionDays: nextRetention,
+            },
+          });
+          const savedCadence = res?.tenant?.communicationCadence || nextCadence;
+          const savedRetention = res?.tenant?.retentionDays ?? nextRetention;
+          setCadenceInput(savedCadence);
+          setRetentionDaysInput(String(savedRetention));
+          setRetentionInfo((prev) =>
+            prev
+              ? { ...prev, communicationCadence: savedCadence, retentionDays: savedRetention }
+              : { retentionDays: savedRetention, expiredArchivedConversations: 0, communicationCadence: savedCadence }
+          );
+          updateTenantInfo({
+            communicationCadence: savedCadence,
+            retentionDays: savedRetention,
+          });
+          setBanner(`Saved Tenant Policy: ${savedCadence} / ${savedRetention} days.`);
+          await Promise.all([refreshWorkspace().catch(() => {}), loadAdminData()]);
+        } catch (err: any) {
+          setError(err?.message || "Failed to update governance preferences.");
+        } finally {
+          savingPolicyRef.current = false;
+          setSavingPolicy(false);
+        }
+      },
+    });
   }
 
   async function purgeExpiredArchives() {

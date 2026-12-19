@@ -62,7 +62,8 @@ export default function AutomationPage() {
   const canApprove = isAdmin || user?.role === "OPERATOR" || user?.role === "APPROVER";
 
   const [tab, setTab] = useState<"autonomy" | "queue" | "vault" | "proactive">("autonomy");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadedBrandId, setLoadedBrandId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
@@ -117,6 +118,7 @@ export default function AutomationPage() {
       setDigests(digestRes.digests || []);
       setSignals(proRes.signals || []);
       setProposals(proRes.proposals || []);
+      setLoadedBrandId(activeBrand.id);
     } catch (err: any) {
       setBanner({ kind: "err", text: err?.message || "Failed to load automation console." });
     } finally {
@@ -196,6 +198,13 @@ export default function AutomationPage() {
         {!activeBrand ? (
           <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
             Select a brand to manage automation settings and publishing queues.
+          </div>
+        ) : loadedBrandId !== activeBrand.id ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
+            <div className="inline-block h-6 w-6 rounded-full border-2 border-indigo-600 border-t-transparent animate-spin" />
+            <p className="text-sm font-medium text-slate-600">
+              Loading automation state, publish queue, token vault, and proactive proposals for {activeBrand.name}...
+            </p>
           </div>
         ) : (
           <>
@@ -893,7 +902,10 @@ export default function AutomationPage() {
                                   disabled={busyAction === `prop-ok-${p.id}`}
                                   onClick={() =>
                                     runAction(`prop-ok-${p.id}`, async () => {
-                                      await apiRequest(`/proactive/proposals/${p.id}/approve`, { method: "POST" });
+                                      const res = await apiRequest<any>(`/proactive/proposals/${p.id}/approve`, { method: "POST" });
+                                      if (res.routedToHumanReview) {
+                                        return `Created draft for "${p.triggerSummary || p.actionType}" and routed to human review: ${res.humanReviewReason}`;
+                                      }
                                       return `Approved & executed "${p.triggerSummary || p.actionType}".`;
                                     })
                                   }

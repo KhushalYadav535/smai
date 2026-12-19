@@ -52,7 +52,11 @@ interface WorkspaceContextValue {
   businesses: BusinessSummary[];
   activeBusiness: BusinessSummary | null;
   activeBrand: BrandSummary | null;
-  counts: { unreadNotifications: number; pendingApprovals: number };
+  counts: {
+    unreadNotifications: number;
+    unreadNotificationsAll: number;
+    pendingApprovals: number;
+  };
   selectBrand: (businessId: string, brandId: string) => void;
   refreshWorkspace: () => Promise<void>;
   applyWorkspacePayload: (data: {
@@ -61,13 +65,14 @@ interface WorkspaceContextValue {
     businesses: BusinessSummary[];
     counts?: {
       unreadNotifications: number;
+      unreadNotificationsByBrand?: Record<string, number>;
       pendingApprovals: number;
       pendingApprovalsByBrand?: Record<string, number>;
     };
   }) => void;
   adjustPendingApprovals: (brandId: string, delta: number) => void;
   setBrandPendingApprovals: (brandId: string, count: number) => void;
-  setUnreadNotificationsCount: (count: number) => void;
+  setUnreadNotificationsCount: (count: number, brandId?: string | null) => void;
   updateTenantInfo: (nextTenant: Partial<TenantInfo>) => void;
   patchBusinessLocal: (businessId: string, patch: Partial<BusinessSummary>) => void;
   patchBrandLocal: (brandId: string, patch: Partial<BrandSummary>) => void;
@@ -91,9 +96,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [activeBrandId, setActiveBrandId] = useState<string | null>(null);
   const [rawCounts, setRawCounts] = useState<{
     unreadNotifications: number;
+    unreadNotificationsByBrand?: Record<string, number>;
     pendingApprovals: number;
     pendingApprovalsByBrand?: Record<string, number>;
-  }>({ unreadNotifications: 0, pendingApprovals: 0, pendingApprovalsByBrand: {} });
+  }>({ unreadNotifications: 0, unreadNotificationsByBrand: {}, pendingApprovals: 0, pendingApprovalsByBrand: {} });
   const inFlightRefreshRef = useRef<Promise<void> | null>(null);
   const mutationSeqRef = useRef(0);
 
@@ -104,6 +110,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       businesses: BusinessSummary[];
       counts?: {
         unreadNotifications: number;
+        unreadNotificationsByBrand?: Record<string, number>;
         pendingApprovals: number;
         pendingApprovalsByBrand?: Record<string, number>;
       };
@@ -111,7 +118,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setUser(data.user);
       setTenant(data.tenant);
       setBusinesses(data.businesses);
-      setRawCounts(data.counts || { unreadNotifications: 0, pendingApprovals: 0, pendingApprovalsByBrand: {} });
+      setRawCounts(
+        data.counts || {
+          unreadNotifications: 0,
+          unreadNotificationsByBrand: {},
+          pendingApprovals: 0,
+          pendingApprovalsByBrand: {},
+        }
+      );
 
       const storedBiz = localStorage.getItem("smm_active_business_id");
       const storedBrand = localStorage.getItem("smm_active_brand_id");
@@ -174,11 +188,25 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const setUnreadNotificationsCount = useCallback((count: number) => {
-    setRawCounts((prev) => ({
-      ...prev,
-      unreadNotifications: Math.max(0, count),
-    }));
+  const setUnreadNotificationsCount = useCallback((count: number, brandId?: string | null) => {
+    const safeCount = Math.max(0, count);
+    setRawCounts((prev) => {
+      if (brandId) {
+        const byBrand = { ...(prev.unreadNotificationsByBrand || {}) };
+        const oldVal = byBrand[brandId] ?? 0;
+        byBrand[brandId] = safeCount;
+        const diff = safeCount - oldVal;
+        return {
+          ...prev,
+          unreadNotifications: Math.max(0, (prev.unreadNotifications || 0) + diff),
+          unreadNotificationsByBrand: byBrand,
+        };
+      }
+      return {
+        ...prev,
+        unreadNotifications: safeCount,
+      };
+    });
   }, []);
 
   const updateTenantInfo = useCallback((nextTenant: Partial<TenantInfo>) => {
@@ -321,7 +349,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     null;
 
   const counts = {
-    unreadNotifications: rawCounts.unreadNotifications || 0,
+    unreadNotifications:
+      activeBrand && rawCounts.unreadNotificationsByBrand
+        ? rawCounts.unreadNotificationsByBrand[activeBrand.id] ?? 0
+        : rawCounts.unreadNotifications || 0,
+    unreadNotificationsAll: rawCounts.unreadNotifications || 0,
     pendingApprovals:
       activeBrand && rawCounts.pendingApprovalsByBrand
         ? rawCounts.pendingApprovalsByBrand[activeBrand.id] ?? 0
