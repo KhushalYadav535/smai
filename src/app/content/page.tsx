@@ -13,6 +13,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -302,8 +303,18 @@ export default function ContentStudioPage() {
   const [assetPickerOpen, setAssetPickerOpen] = useState(false);
   const [attachingAssetId, setAttachingAssetId] = useState<string | null>(null);
   const [recordingPostItem, setRecordingPostItem] = useState<any | null>(null);
-  const [postRecordForm, setPostRecordForm] = useState({ platform: "LINKEDIN", postUrl: "", notes: "" });
+  const [postRecordForm, setPostRecordForm] = useState({ platform: "LINKEDIN", postUrl: "", notes: "", postedAt: "" });
   const [recordingPost, setRecordingPost] = useState(false);
+  const [editingSlot, setEditingSlot] = useState<{
+    planId: string;
+    index: number;
+    dayLabel: string;
+    platform: string;
+    pillar: string;
+    contentType: string;
+    topic: string;
+  } | null>(null);
+  const [savingSlot, setSavingSlot] = useState(false);
   const [submittingPlanId, setSubmittingPlanId] = useState<string | null>(null);
   const [batchApprovingPlanId, setBatchApprovingPlanId] = useState<string | null>(null);
   const [banner, setBanner] = useState("");
@@ -333,6 +344,15 @@ export default function ContentStudioPage() {
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (!exportPreview) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExportPreview(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [exportPreview]);
 
   const loadContent = useCallback(async (silent = false) => {
     const brandId = activeBrand?.id;
@@ -543,6 +563,10 @@ export default function ContentStudioPage() {
 
   async function deleteContentItem(contentId: string) {
     if (isDeleting(contentId)) return;
+    const targetTopic = items.find((i) => i.id === contentId)?.topic || "this content item";
+    if (typeof window !== "undefined" && !window.confirm(`Delete content item "${targetTopic}"? This cannot be undone.`)) {
+      return;
+    }
     markDeleting(contentId, true);
     setError("");
     if (selectedId === contentId) {
@@ -565,6 +589,10 @@ export default function ContentStudioPage() {
 
   async function deleteContentPlan(planId: string) {
     if (isDeleting(planId)) return;
+    const targetTitle = contentPlans.find((p) => p.id === planId)?.title || "this content plan";
+    if (typeof window !== "undefined" && !window.confirm(`Delete content plan "${targetTitle}"? This cannot be undone.`)) {
+      return;
+    }
     markDeleting(planId, true);
     setError("");
     setContentPlans((prev) => prev.filter((p) => p.id !== planId));
@@ -627,11 +655,14 @@ export default function ContentStudioPage() {
           platform: postRecordForm.platform,
           postUrl: postRecordForm.postUrl || null,
           notes: postRecordForm.notes || null,
+          ...(postRecordForm.postedAt
+            ? { postedAt: new Date(postRecordForm.postedAt).toISOString() }
+            : {}),
         },
       });
       setBanner(`Recorded "${recordingPostItem.topic}" as posted on ${postRecordForm.platform}.`);
       setRecordingPostItem(null);
-      setPostRecordForm({ platform: "LINKEDIN", postUrl: "", notes: "" });
+      setPostRecordForm({ platform: "LINKEDIN", postUrl: "", notes: "", postedAt: "" });
       await loadContent(true);
     } catch (err: any) {
       setError(err?.message || "Could not record live post.");
@@ -701,7 +732,7 @@ export default function ContentStudioPage() {
           subtext: activeVersion?.cta || activeBrand.positioning || "",
         },
       });
-      setBanner("Generated and attached a new AI visual concept card.");
+      setBanner(`Generated and attached a new AI visual concept card to "${activeItem.topic}".`);
       await loadContent(true);
     } catch (err: any) {
       setError(err?.message || "Visual concept generation failed.");
@@ -743,7 +774,9 @@ export default function ContentStudioPage() {
     setError("");
     setBanner("");
     try {
-      await apiRequest(`/content/${targetItem.id}/submit`, { method: "POST" });
+      const submitRes = await apiRequest<{
+        qualityGate?: { warnings?: string[]; status?: string };
+      }>(`/content/${targetItem.id}/submit`, { method: "POST" });
       setItems((prev) =>
         prev.map((i) =>
           i.id === targetItem.id
@@ -757,7 +790,12 @@ export default function ContentStudioPage() {
             : i
         )
       );
-      setBanner(`Submitted v${targetItem.currentVersion} for approval.`);
+      const warns = submitRes?.qualityGate?.warnings || [];
+      setBanner(
+        warns.length > 0
+          ? `Submitted v${targetItem.currentVersion} for approval. QA warnings: ${warns.join(" · ")}`
+          : `Submitted v${targetItem.currentVersion} for approval.`
+      );
       adjustPendingApprovals(targetBrandId, 1);
       await loadContent(true);
       refreshWorkspace().catch(() => {});
@@ -1006,7 +1044,8 @@ export default function ContentStudioPage() {
                           {submittingPlanId === plan.id ? "Submitting..." : "Submit Plan for Approval"}
                         </button>
                       )}
-                      {plan.status === "APPROVED" && (
+                      {(plan.status === "APPROVED" ||
+                        items.some((i) => i.contentPlan?.id === plan.id && i.status === "IN_REVIEW")) && (
                         <button
                           type="button"
                           onClick={() => batchApprovePlanContent(plan.id)}
@@ -1033,26 +1072,46 @@ export default function ContentStudioPage() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     {(plan.slots?.length ? plan.slots : plan.calendarItems || []).map((slot: any, idx: number) => (
                       <div key={idx} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 text-xs flex items-start justify-between gap-2">
-                        <div>
+                        <div className="min-w-0">
                           <div className="font-bold text-slate-900">{slot.dayLabel} • {slot.platform}</div>
                           <div className="text-slate-700 mt-0.5">{slot.topic}</div>
                           <div className="text-[11px] text-slate-500 mt-0.5">Pillar: {slot.pillar} • {slot.contentType}</div>
                         </div>
-                        <button
-                          onClick={() => {
-                            setForm({
-                              ...form,
-                              topic: slot.topic,
-                              objective: `Execute ${slot.pillar} slot for ${slot.dayLabel}`,
-                              contentType: slot.contentType || "SINGLE_IMAGE",
-                              platforms: [slot.platform || "LINKEDIN"],
-                            });
-                            setCreateOpen(true);
-                          }}
-                          className="px-2.5 py-1 rounded bg-indigo-600 text-white font-semibold shrink-0 cursor-pointer"
-                        >
-                          Draft Post
-                        </button>
+                        <div className="flex flex-col gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setForm({
+                                ...form,
+                                topic: slot.topic,
+                                objective: `Execute ${slot.pillar} slot for ${slot.dayLabel}`,
+                                contentType: slot.contentType || "SINGLE_IMAGE",
+                                platforms: [slot.platform || "LINKEDIN"],
+                              });
+                              setCreateOpen(true);
+                            }}
+                            className="px-2.5 py-1 rounded bg-indigo-600 text-white font-semibold cursor-pointer"
+                          >
+                            Draft Post
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingSlot({
+                                planId: plan.id,
+                                index: idx,
+                                dayLabel: slot.dayLabel || "",
+                                platform: slot.platform || "LINKEDIN",
+                                pillar: slot.pillar || "",
+                                contentType: slot.contentType || "SINGLE_IMAGE",
+                                topic: slot.topic || "",
+                              })
+                            }
+                            className="px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 font-semibold cursor-pointer"
+                          >
+                            Edit Slot
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1260,6 +1319,7 @@ export default function ContentStudioPage() {
                           platform: (activeItem.platforms || ["LINKEDIN"])[0] || "LINKEDIN",
                           postUrl: "",
                           notes: "",
+                          postedAt: "",
                         });
                         setRecordingPostItem(activeItem);
                       }}
@@ -1623,36 +1683,60 @@ export default function ContentStudioPage() {
 
       {/* Export Modal */}
       {exportPreview && (
-        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900">Ready Export Package</h3>
-              <StatusBadge status="READY" />
-            </div>
-            <p className="text-xs text-slate-500">
-              MVP Assist Mode: Prepared and approved for manual publishing — not automatically posted.
-            </p>
-            <pre className="max-h-80 overflow-auto p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800">
-              {JSON.stringify(exportPreview, null, 2)}
-            </pre>
-            <div className="flex justify-end gap-2">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4"
+          onClick={() => setExportPreview(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0 bg-white">
+              <div className="flex items-center gap-2.5">
+                <h3 className="text-base font-bold text-slate-900">Ready Export Package</h3>
+                <StatusBadge status="READY" />
+              </div>
               <button
+                type="button"
+                aria-label="Close export modal"
+                onClick={() => setExportPreview(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
+              <p className="text-xs text-slate-500 shrink-0">
+                MVP Assist Mode: Prepared and approved for manual publishing — not automatically posted.
+              </p>
+              <pre className="flex-1 min-h-0 overflow-auto p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800">
+                {JSON.stringify(exportPreview, null, 2)}
+              </pre>
+            </div>
+            <div className="px-6 py-4 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
+              <button
+                type="button"
                 onClick={() => {
+                  const filename = `content-export-v${exportPreview.version}.json`;
                   const blob = new Blob([JSON.stringify(exportPreview, null, 2)], {
                     type: "application/json",
                   });
                   const url = URL.createObjectURL(blob);
                   const a = document.createElement("a");
                   a.href = url;
-                  a.download = `content-export-v${exportPreview.version}.json`;
+                  a.download = filename;
+                  document.body.appendChild(a);
                   a.click();
-                  URL.revokeObjectURL(url);
+                  document.body.removeChild(a);
+                  setTimeout(() => URL.revokeObjectURL(url), 1500);
+                  setBanner(`Downloaded ${filename}.`);
                 }}
                 className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
               >
                 Download JSON Bundle
               </button>
               <button
+                type="button"
                 onClick={() => setExportPreview(null)}
                 className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
               >
@@ -1741,6 +1825,15 @@ export default function ContentStudioPage() {
               />
             </div>
             <div>
+              <label className="block font-semibold text-slate-700 mb-1">Posted At (optional)</label>
+              <input
+                type="datetime-local"
+                value={postRecordForm.postedAt}
+                onChange={(e) => setPostRecordForm({ ...postRecordForm, postedAt: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300"
+              />
+            </div>
+            <div>
               <label className="block font-semibold text-slate-700 mb-1">Notes (optional)</label>
               <textarea
                 rows={2}
@@ -1764,6 +1857,115 @@ export default function ContentStudioPage() {
                 className="px-4 py-2 rounded-lg bg-emerald-600 text-white font-semibold disabled:opacity-50 cursor-pointer"
               >
                 {recordingPost ? "Saving..." : "Save Live Record"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Content Plan Slot Modal */}
+      {editingSlot && (
+        <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (savingSlot) return;
+              const targetPlan = contentPlans.find((p) => p.id === editingSlot.planId);
+              if (!targetPlan) return;
+              setSavingSlot(true);
+              setError("");
+              try {
+                const baseSlots = targetPlan.slots?.length
+                  ? [...targetPlan.slots]
+                  : [...(targetPlan.calendarItems || [])];
+                baseSlots[editingSlot.index] = {
+                  ...baseSlots[editingSlot.index],
+                  dayLabel: editingSlot.dayLabel,
+                  platform: editingSlot.platform,
+                  pillar: editingSlot.pillar,
+                  contentType: editingSlot.contentType,
+                  topic: editingSlot.topic,
+                };
+                await apiRequest(`/content-plans/${editingSlot.planId}`, {
+                  method: "PATCH",
+                  body: { slots: baseSlots },
+                });
+                setEditingSlot(null);
+                setBanner("Content plan slot updated.");
+                await loadContent(true);
+              } catch (err: any) {
+                setError(err?.message || "Failed to update content plan slot.");
+              } finally {
+                setSavingSlot(false);
+              }
+            }}
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4 text-xs"
+          >
+            <h3 className="text-base font-bold text-slate-900">Edit Content Plan Slot</h3>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Day / Slot</label>
+                <input
+                  required
+                  value={editingSlot.dayLabel}
+                  onChange={(e) => setEditingSlot({ ...editingSlot, dayLabel: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Platform</label>
+                <select
+                  value={editingSlot.platform}
+                  onChange={(e) => setEditingSlot({ ...editingSlot, platform: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                >
+                  {["LINKEDIN", "INSTAGRAM", "FACEBOOK", "X"].map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Topic</label>
+              <input
+                required
+                value={editingSlot.topic}
+                onChange={(e) => setEditingSlot({ ...editingSlot, topic: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Pillar</label>
+                <input
+                  value={editingSlot.pillar}
+                  onChange={(e) => setEditingSlot({ ...editingSlot, pillar: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Format</label>
+                <input
+                  value={editingSlot.contentType}
+                  onChange={(e) => setEditingSlot({ ...editingSlot, contentType: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingSlot(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 text-slate-600 font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingSlot}
+                className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {savingSlot ? "Saving..." : "Save Slot"}
               </button>
             </div>
           </form>

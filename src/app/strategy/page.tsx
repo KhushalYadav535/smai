@@ -90,6 +90,8 @@ export default function StrategyPage() {
   const [feedbackRating, setFeedbackRating] = useState<"POSITIVE" | "NEGATIVE" | "CORRECTION">("CORRECTION");
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
+  const [adoptedPositioningKey, setAdoptedPositioningKey] = useState<string | null>(null);
+  const [confirmedAssumptionKeys, setConfirmedAssumptionKeys] = useState<Record<string, boolean>>({});
 
   const loadStrategies = useCallback(async (silent = false) => {
     const brandId = activeBrand?.id;
@@ -328,6 +330,7 @@ export default function StrategyPage() {
 
   async function adoptPositioningToBrain() {
     if (!activeStrategy || !activeVersion?.positioning || !activeBrand) return;
+    const key = `${activeStrategy.id}:${activeVersion.version}`;
     setError("");
     try {
       await apiRequest("/brain/adopt-artifact", {
@@ -341,6 +344,7 @@ export default function StrategyPage() {
           title: `Adopted positioning from Strategy v${activeVersion.version}`,
         },
       });
+      setAdoptedPositioningKey(key);
       setBanner("Adopted positioning line into Brand Brain (marked as agency-generated and confirmed by you).");
     } catch (err: any) {
       setError(err?.message || "Failed to adopt phrase.");
@@ -348,13 +352,15 @@ export default function StrategyPage() {
   }
 
   async function confirmAssumptionToBrain(assumptionIndex: number) {
-    if (!activeStrategy) return;
+    if (!activeStrategy || !activeVersion) return;
+    const key = `${activeStrategy.id}:${activeVersion.version}:${assumptionIndex}`;
     setError("");
     try {
       await apiRequest(`/strategies/${activeStrategy.id}/confirm-assumption`, {
         method: "POST",
         body: { assumptionIndex },
       });
+      setConfirmedAssumptionKeys((prev) => ({ ...prev, [key]: true }));
       setBanner(`Confirmed assumption #${assumptionIndex + 1} into Brand Brain.`);
     } catch (err: any) {
       setError(err?.message || "Failed to confirm assumption.");
@@ -690,10 +696,13 @@ export default function StrategyPage() {
                         </h4>
                         <button
                           type="button"
+                          disabled={adoptedPositioningKey === `${activeStrategy.id}:${activeVersion.version}`}
                           onClick={adoptPositioningToBrain}
-                          className="text-[11px] font-semibold text-indigo-600 hover:underline cursor-pointer"
+                          className="text-[11px] font-semibold text-indigo-600 hover:underline disabled:text-emerald-700 disabled:no-underline disabled:cursor-default cursor-pointer"
                         >
-                          Adopt to Brand Brain
+                          {adoptedPositioningKey === `${activeStrategy.id}:${activeVersion.version}`
+                            ? "Adopted to Brain ✓"
+                            : "Adopt to Brand Brain"}
                         </button>
                       </div>
                       <p className="text-slate-800">{activeVersion.positioning}</p>
@@ -766,18 +775,27 @@ export default function StrategyPage() {
                     <div>
                       <h4 className="font-bold text-slate-700 mb-1">Assumptions &amp; Risks</h4>
                       <ul className="space-y-1 text-amber-800">
-                        {(activeVersion.assumptions || []).map((a, i) => (
-                          <li key={i} className="flex items-center justify-between gap-2">
-                            <span>• Assumption: {a}</span>
-                            <button
-                              type="button"
-                              onClick={() => confirmAssumptionToBrain(i)}
-                              className="shrink-0 px-2 py-0.5 rounded border border-amber-300 bg-amber-50 hover:bg-amber-100 text-[10px] font-semibold text-amber-900 cursor-pointer"
-                            >
-                              Confirm to Brain
-                            </button>
-                          </li>
-                        ))}
+                        {(activeVersion.assumptions || []).map((a, i) => {
+                          const aKey = `${activeStrategy.id}:${activeVersion.version}:${i}`;
+                          const confirmed = Boolean(confirmedAssumptionKeys[aKey]);
+                          return (
+                            <li key={i} className="flex items-center justify-between gap-2">
+                              <span>• Assumption: {a}</span>
+                              <button
+                                type="button"
+                                disabled={confirmed}
+                                onClick={() => confirmAssumptionToBrain(i)}
+                                className={`shrink-0 px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                                  confirmed
+                                    ? "border-emerald-300 bg-emerald-50 text-emerald-800 cursor-default"
+                                    : "border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 cursor-pointer"
+                                }`}
+                              >
+                                {confirmed ? "Confirmed ✓" : "Confirm to Brain"}
+                              </button>
+                            </li>
+                          );
+                        })}
                         {(activeVersion.risks || []).map((r, i) => (
                           <li key={i}>• Risk: {r}</li>
                         ))}

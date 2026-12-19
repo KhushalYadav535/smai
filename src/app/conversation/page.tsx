@@ -1119,6 +1119,13 @@ export default function ConversationPage() {
             <LogOut className="h-3.5 w-3.5" />
           </button>
         </div>
+        <div
+          className="pt-1 border-t border-slate-200/70 text-[10px] text-slate-400 flex items-center justify-between font-mono"
+          title="Deployed UI and Backend API build commits"
+        >
+          <span>UI {UI_COMMIT}</span>
+          <span>API {apiCommit || "..."}</span>
+        </div>
       </div>
     </div>
   );
@@ -1280,15 +1287,13 @@ export default function ConversationPage() {
                     <li>Attach briefs, brand documents, or creative images with <strong>Add file</strong>.</li>
                     <li>Switch past threads or visit workspaces anytime from the left sidebar.</li>
                   </ul>
-                  {user.role === "ADMIN" && (
-                    <div
-                      className="pt-2 border-t border-slate-100 text-[10px] text-slate-400 flex items-center justify-between"
-                      title="Deployed UI and Backend API build commits"
-                    >
-                      <span>UI {UI_COMMIT}</span>
-                      <span>API {apiCommit || "..."}</span>
-                    </div>
-                  )}
+                  <div
+                    className="pt-2 border-t border-slate-100 text-[10px] text-slate-400 flex items-center justify-between font-mono"
+                    title="Deployed UI and Backend API build commits"
+                  >
+                    <span>UI {UI_COMMIT}</span>
+                    <span>API {apiCommit || "..."}</span>
+                  </div>
                 </div>
               )}
             </div>
@@ -1444,8 +1449,12 @@ export default function ConversationPage() {
                         <button
                           key={card.id}
                           type="button"
-                          disabled={sending || !activeBrand}
-                          onClick={() => sendMessage(card.prompt)}
+                          disabled={sending || !activeBrand || Boolean(briefing?.brand?.id && briefing.brand.id !== activeBrand.id)}
+                          onClick={() => {
+                            if (!activeBrand) return;
+                            if (briefing?.brand?.id && briefing.brand.id !== activeBrand.id) return;
+                            sendMessage(card.prompt);
+                          }}
                           className={`text-left rounded-xl border border-slate-200/90 p-3.5 shadow-xs hover:shadow-md transition-all flex items-center justify-between gap-2.5 cursor-pointer disabled:opacity-60 group ${palette}`}
                         >
                           <div className="flex items-start gap-2.5 min-w-0">

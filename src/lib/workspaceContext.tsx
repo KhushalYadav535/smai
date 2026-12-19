@@ -71,6 +71,7 @@ interface WorkspaceContextValue {
   updateTenantInfo: (nextTenant: Partial<TenantInfo>) => void;
   patchBusinessLocal: (businessId: string, patch: Partial<BusinessSummary>) => void;
   patchBrandLocal: (brandId: string, patch: Partial<BrandSummary>) => void;
+  addBusinessLocal: (biz: BusinessSummary) => void;
   logout: () => void;
 }
 
@@ -93,6 +94,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     pendingApprovalsByBrand?: Record<string, number>;
   }>({ unreadNotifications: 0, pendingApprovals: 0, pendingApprovalsByBrand: {} });
   const inFlightRefreshRef = useRef<Promise<void> | null>(null);
+  const mutationSeqRef = useRef(0);
 
   const applyWorkspacePayload = useCallback(
     (data: {
@@ -180,20 +182,32 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const updateTenantInfo = useCallback((nextTenant: Partial<TenantInfo>) => {
     if (!nextTenant) return;
+    mutationSeqRef.current += 1;
     setTenant((prev) => (prev ? { ...prev, ...nextTenant } : (nextTenant as TenantInfo)));
   }, []);
 
   const patchBusinessLocal = useCallback((businessId: string, patch: Partial<BusinessSummary>) => {
+    mutationSeqRef.current += 1;
     setBusinesses((prev) => prev.map((b) => (b.id === businessId ? { ...b, ...patch } : b)));
   }, []);
 
   const patchBrandLocal = useCallback((brandId: string, patch: Partial<BrandSummary>) => {
+    mutationSeqRef.current += 1;
     setBusinesses((prev) =>
       prev.map((b) => ({
         ...b,
         brands: (b.brands || []).map((br) => (br.id === brandId ? { ...br, ...patch } : br)),
       }))
     );
+  }, []);
+
+  const addBusinessLocal = useCallback((biz: BusinessSummary) => {
+    if (!biz?.id) return;
+    mutationSeqRef.current += 1;
+    setBusinesses((prev) => {
+      if (prev.some((b) => b.id === biz.id)) return prev;
+      return [...prev, { ...biz, brands: biz.brands || [] }];
+    });
   }, []);
 
   const refreshWorkspace = useCallback(async () => {
@@ -222,6 +236,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         };
       }>("/me", { timeoutMs: 30000 });
 
+    const seqAtStart = mutationSeqRef.current;
+
     const promise = fetchMe()
       .catch(async (err: any) => {
         if (err?.status === 401 || err?.status === 403) {
@@ -231,6 +247,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         return fetchMe();
       })
       .then((data) => {
+        if (seqAtStart !== mutationSeqRef.current) {
+          return;
+        }
         applyWorkspacePayload(data);
       })
       .catch((err: any) => {
@@ -315,6 +334,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         updateTenantInfo,
         patchBusinessLocal,
         patchBrandLocal,
+        addBusinessLocal,
         logout,
       }}
     >

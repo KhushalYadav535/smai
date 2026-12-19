@@ -609,8 +609,13 @@ export default function ActivitiesPage() {
                   <div>
                     <div className="flex items-center gap-2.5 flex-wrap">
                       <h3 className="text-base font-bold text-slate-900">{act.title}</h3>
-                      <StatusBadge status={act.status} />
+                      <StatusBadge status={act.isPaused ? "PAUSED" : act.status} />
                     </div>
+                    {act.isPaused && act.pauseReason && (
+                      <div className="mt-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-[11px] text-amber-800">
+                        Paused: {act.pauseReason}
+                      </div>
+                    )}
                     <p className="text-xs text-slate-500 mt-1">{act.objective}</p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1073,20 +1078,48 @@ export default function ActivitiesPage() {
                 Loading {auditScope === "tenant" ? "tenant-wide" : "brand"} audit logs...
               </div>
             )}
+            {standaloneEvents.length > 0 && (
+              <div className="px-5 py-3.5 bg-slate-50/80 border-b border-slate-200 space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Recent Agency Activity Events ({standaloneEvents.length})
+                </div>
+                <div className="space-y-1.5">
+                  {standaloneEvents.map((ev: any) => (
+                    <div
+                      key={ev.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <span className="font-semibold text-slate-900">
+                          {ev.title || ev.eventType || "Activity Event"}
+                        </span>
+                        {ev.summary && <span className="text-slate-600">{ev.summary}</span>}
+                        {ev.status && <StatusBadge status={ev.status} />}
+                      </div>
+                      {ev.createdAt && (
+                        <span className="text-[11px] text-slate-500 shrink-0">
+                          {new Date(ev.createdAt).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {auditLogs.map((log) => (
-              <div key={log.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
+              <div key={log.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <span className="font-bold text-slate-900">{log.action}</span>
-                  <span className="text-slate-500 ml-2">
+                  <span className="text-slate-500">
                     {log.objectType} {log.objectVersion ? `v${log.objectVersion}` : ""}
                   </span>
                   {log.details && typeof log.details === "object" && (
-                    <span className="text-slate-400 ml-2">
+                    <span className="text-slate-400">
                       {log.details.name || log.details.email || (log.details.role ? `role: ${log.details.role}` : "")}
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-3 text-slate-500">
+                <div className="flex items-center gap-3 text-slate-500 shrink-0">
                   <StatusBadge status={log.outcome} />
                   <span>{new Date(log.createdAt).toLocaleString()}</span>
                 </div>

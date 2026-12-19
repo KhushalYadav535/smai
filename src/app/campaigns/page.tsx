@@ -80,16 +80,40 @@ export default function CampaignsPage() {
   const savingEditRef = useRef(false);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
+  const [missingChannelsWf, setMissingChannelsWf] = useState<{
+    id: string;
+    title?: string;
+    prompt?: string;
+  } | null>(null);
+  const [pickedChannels, setPickedChannels] = useState<string[]>(["LINKEDIN"]);
+  const [resumingChannels, setResumingChannels] = useState(false);
 
   const loadCampaigns = useCallback(async (silent = false) => {
     const brandId = activeBrand?.id;
     if (!brandId) return;
     if (!silent) setLoading(true);
     try {
-      const res = await apiRequest<{ campaigns: CampaignRecord[] }>(
-        `/brands/${brandId}/campaigns`
-      );
+      const [res, actRes] = await Promise.all([
+        apiRequest<{ campaigns: CampaignRecord[] }>(`/brands/${brandId}/campaigns`),
+        apiRequest<{ activities?: any[] }>(`/activities?brandId=${brandId}`).catch(() => ({
+          activities: [] as any[],
+        })),
+      ]);
       setCampaigns(res.campaigns || []);
+      const pausedCh = (actRes.activities || []).find(
+        (wf: any) =>
+          wf.status === "WAITING_FOR_USER" &&
+          wf.waitingDecision?.reason === "MISSING_CHANNELS"
+      );
+      setMissingChannelsWf(
+        pausedCh
+          ? {
+              id: pausedCh.id,
+              title: pausedCh.title,
+              prompt: pausedCh.waitingDecision?.prompt,
+            }
+          : null
+      );
       if (res.campaigns.length > 0) {
         const currentSelected = selectedIdRef.current;
         const target = res.campaigns.find((c) => c.id === currentSelected) || res.campaigns[0];
@@ -133,7 +157,7 @@ export default function CampaignsPage() {
     setError("");
     setBanner("");
     try {
-      await apiRequest(`/brands/${brandIdAtLaunch}/campaigns`, {
+      const createdRes = await apiRequest<{ workflow?: any }>(`/brands/${brandIdAtLaunch}/campaigns`, {
         method: "POST",
         body: {
           generateWithAi: form.generateWithAi,
@@ -156,14 +180,44 @@ export default function CampaignsPage() {
         optionalBudget: "",
         generateWithAi: true,
       });
+      const createdWf = createdRes?.workflow;
+      if (createdWf?.waitingDecision?.reason === "MISSING_CHANNELS") {
+        setMissingChannelsWf({
+          id: createdWf.id,
+          title: createdWf.title,
+          prompt: createdWf.waitingDecision?.prompt,
+        });
+        setPickedChannels(["LINKEDIN"]);
+        setBanner("Select at least one target channel below to resume campaign drafting.");
+        return;
+      }
       if (isAi) {
         setBanner("Campaign Planner & Content Creator agents started! Waiting for draft to finish...");
         for (let attempt = 0; attempt < 15; attempt++) {
           await new Promise((r) => setTimeout(r, 3000));
           try {
-            const check = await apiRequest<{ campaigns: CampaignRecord[] }>(
-              `/brands/${brandIdAtLaunch}/campaigns`
+            const [check, actCheck] = await Promise.all([
+              apiRequest<{ campaigns: CampaignRecord[] }>(`/brands/${brandIdAtLaunch}/campaigns`),
+              createdWf?.id
+                ? apiRequest<{ activities?: any[] }>(`/activities?brandId=${brandIdAtLaunch}`).catch(() => ({ activities: [] }))
+                : Promise.resolve({ activities: [] }),
+            ]);
+            const pausedNow = (actCheck.activities || []).find(
+              (wf: any) =>
+                wf.id === createdWf?.id &&
+                wf.status === "WAITING_FOR_USER" &&
+                wf.waitingDecision?.reason === "MISSING_CHANNELS"
             );
+            if (pausedNow) {
+              setMissingChannelsWf({
+                id: pausedNow.id,
+                title: pausedNow.title,
+                prompt: pausedNow.waitingDecision?.prompt,
+              });
+              setPickedChannels(["LINKEDIN"]);
+              setBanner("Select at least one target channel below to resume campaign drafting.");
+              return;
+            }
             if ((check.campaigns?.length || 0) > prevCount) {
               await loadCampaigns();
               await refreshWorkspace();
@@ -188,8 +242,46 @@ export default function CampaignsPage() {
     }
   }
 
+  async function resumeMissingChannels() {
+    if (!missingChannelsWf || pickedChannels.length === 0 || resumingChannels) return;
+    setResumingChannels(true);
+    setError("");
+    setBanner("");
+    const brandId = activeBrand?.id;
+    const prevCount = campaigns.length;
+    try {
+      await apiRequest(`/activities/${missingChannelsWf.id}/resume`, {
+        method: "POST",
+        body: { channels: pickedChannels },
+      });
+      setMissingChannelsWf(null);
+      setBanner(`Resumed campaign planning on ${pickedChannels.join(", ")}...`);
+      if (brandId) {
+        for (let attempt = 0; attempt < 10; attempt++) {
+          await new Promise((r) => setTimeout(r, 2500));
+          const check = await apiRequest<{ campaigns: CampaignRecord[] }>(
+            `/brands/${brandId}/campaigns`
+          ).catch(() => null);
+          if (check && (check.campaigns?.length || 0) > prevCount) {
+            break;
+          }
+        }
+      }
+      await loadCampaigns(true);
+      refreshWorkspace().catch(() => {});
+    } catch (err: any) {
+      setError(err?.message || "Failed to resume campaign with selected channels.");
+    } finally {
+      setResumingChannels(false);
+    }
+  }
+
   async function deleteCampaign(campaignId: string) {
     if (deletingRef.current) return;
+    const targetName = campaigns.find((c) => c.id === campaignId)?.name || "this campaign";
+    if (typeof window !== "undefined" && !window.confirm(`Delete campaign "${targetName}"? This cannot be undone.`)) {
+      return;
+    }
     deletingRef.current = true;
     setDeletingId(campaignId);
     setError("");
@@ -214,6 +306,13 @@ export default function CampaignsPage() {
 
   async function handleStatusTransition(status: string) {
     if (!activeCampaign || updatingStatusRef.current) return;
+    if (
+      status === "CANCELLED" &&
+      typeof window !== "undefined" &&
+      !window.confirm(`Cancel campaign "${activeCampaign.name}"?`)
+    ) {
+      return;
+    }
     updatingStatusRef.current = true;
     setUpdatingStatusTo(status);
     setError("");
@@ -383,6 +482,48 @@ export default function CampaignsPage() {
       {error && (
         <div className="mb-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-700">
           {error}
+        </div>
+      )}
+
+      {missingChannelsWf && (
+        <div className="mb-4 p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-3">
+          <div>
+            <div className="text-sm font-bold text-amber-900">
+              Channels Required to Draft Campaign
+            </div>
+            <p className="text-xs text-amber-800 mt-0.5">
+              {missingChannelsWf.prompt ||
+                `Choose one or more channels to resume "${missingChannelsWf.title || "Campaign Plan"}".`}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {["LINKEDIN", "INSTAGRAM", "FACEBOOK", "X"].map((ch) => (
+              <button
+                key={ch}
+                type="button"
+                onClick={() =>
+                  setPickedChannels((prev) =>
+                    prev.includes(ch) ? prev.filter((x) => x !== ch) : [...prev, ch]
+                  )
+                }
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                  pickedChannels.includes(ch)
+                    ? "bg-amber-600 text-white border-amber-600"
+                    : "bg-white text-amber-900 border-amber-300"
+                }`}
+              >
+                {ch}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={pickedChannels.length === 0 || resumingChannels}
+              onClick={resumeMissingChannels}
+              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+            >
+              {resumingChannels ? "Resuming..." : "Confirm Channels & Resume"}
+            </button>
+          </div>
         </div>
       )}
 

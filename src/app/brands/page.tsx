@@ -67,7 +67,7 @@ interface ResearchPermission {
 }
 
 export default function BrandsPage() {
-  const { user: currentUser, tenant, businesses, activeBusiness, activeBrand, selectBrand, refreshWorkspace, updateTenantInfo, patchBusinessLocal, patchBrandLocal } = useWorkspace();
+  const { user: currentUser, tenant, businesses, activeBusiness, activeBrand, selectBrand, refreshWorkspace, updateTenantInfo, patchBusinessLocal, patchBrandLocal, addBusinessLocal } = useWorkspace();
   const [tab, setTab] = useState<"brain" | "knowledge" | "permissions" | "org" | "team">("brain");
   const [facts, setFacts] = useState<BrainFact[]>([]);
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
@@ -168,6 +168,7 @@ export default function BrandsPage() {
   const [error, setError] = useState("");
   const permQueueRef = useRef<Record<string, Promise<void>>>({});
   const permSeqRef = useRef<Record<string, number>>({});
+  const brandLoadSeqRef = useRef(0);
   const tabRef = useRef(tab);
   tabRef.current = tab;
 
@@ -212,6 +213,7 @@ export default function BrandsPage() {
   const loadBrandWorkspace = useCallback(async (silent = false) => {
     const brandId = activeBrand?.id;
     if (!brandId) return;
+    const seq = ++brandLoadSeqRef.current;
     if (!silent) setLoading(true);
     try {
       const [brainRes, socialRes, readyRes] = await Promise.all([
@@ -226,6 +228,7 @@ export default function BrandsPage() {
         ),
         apiRequest<{ readiness: any }>(`/brands/${brandId}/readiness`).catch(() => ({ readiness: null })),
       ]);
+      if (seq !== brandLoadSeqRef.current) return;
       setFacts(brainRes.allFacts || []);
       setDocuments(brainRes.documents || []);
       setPermissions(brainRes.researchPermissions || null);
@@ -238,20 +241,27 @@ export default function BrandsPage() {
         loadAdminData();
       }
     } catch (err: any) {
+      if (seq !== brandLoadSeqRef.current) return;
       setError(err?.message || "Failed to load Business & Brand Brain.");
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && seq === brandLoadSeqRef.current) setLoading(false);
     }
   }, [activeBrand?.id, tab, loadAdminData]);
 
   useEffect(() => {
-    if (tenant) {
+    if (tenant && !savingPolicyRef.current) {
       setCadenceInput(tenant.communicationCadence || "BALANCED");
       setRetentionDaysInput(String(tenant.retentionDays || 365));
     }
   }, [tenant?.communicationCadence, tenant?.retentionDays]);
 
   useEffect(() => {
+    setFacts([]);
+    setDocuments([]);
+    setPermissions(null);
+    setResearchJobs([]);
+    setSocialAccounts([]);
+    setReadiness(null);
     const isAdminTab = tabRef.current === "org" || tabRef.current === "team";
     loadBrandWorkspace(isAdminTab && !loading);
   }, [activeBrand?.id]);
@@ -332,10 +342,25 @@ export default function BrandsPage() {
     setError("");
     setBanner("");
     try {
-      await apiRequest(`/brain/facts/${editingFact.id}`, {
+      const editRes = await apiRequest<{ fact?: BrainFact }>(`/brain/facts/${editingFact.id}`, {
         method: "PATCH",
         body: { ...editFactForm, provenance: "USER_CONFIRMED" },
       });
+      const targetId = editingFact.id;
+      setFacts((prev) =>
+        prev.map((f) =>
+          f.id === targetId
+            ? {
+                ...f,
+                title: editRes?.fact?.title ?? editFactForm.title,
+                value: editRes?.fact?.value ?? editFactForm.value,
+                category: editRes?.fact?.category ?? editFactForm.category,
+                version: editRes?.fact?.version ?? f.version + 1,
+                provenance: editRes?.fact?.provenance ?? "USER_CONFIRMED",
+              }
+            : f
+        )
+      );
       setEditingFact(null);
       setBanner("Brain fact updated with version history preserved.");
       await loadBrandWorkspace(true);
@@ -368,7 +393,7 @@ export default function BrandsPage() {
       fd.append("brandId", activeBrand.id);
       fd.append("title", file.name);
       fd.append("origin", uploadOrigin);
-      const res = await apiRequest<{ document?: KnowledgeDocument }>("/knowledge/documents", {
+      const res = await apiRequest<{ document?: KnowledgeDocument; deduplicated?: boolean }>("/knowledge/documents", {
         method: "POST",
         body: fd,
         isFormData: true,
@@ -376,7 +401,11 @@ export default function BrandsPage() {
       if (res.document) {
         setDocuments((prev) => [res.document!, ...prev.filter((d) => d.id !== res.document!.id)]);
       }
-      setBanner(`Uploaded "${file.name}" and extracted candidate facts for your confirmation.`);
+      setBanner(
+        res.deduplicated
+          ? "Identical document already uploaded — reused existing record."
+          : `Uploaded "${file.name}" and extracted candidate facts for your confirmation.`
+      );
       await loadBrandWorkspace(true);
     } catch (err: any) {
       setError(err?.message || "Document upload failed.");
@@ -779,6 +808,12 @@ export default function BrandsPage() {
 
   async function removeTeamMember(membershipId: string, email: string) {
     if (isDeleting(membershipId)) return;
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(`Remove team member ${email || "account"} from this workspace?`)
+    ) {
+      return;
+    }
     markDeleting(membershipId, true);
     setError("");
     try {
@@ -827,7 +862,7 @@ export default function BrandsPage() {
         communicationCadence: savedCadence,
         retentionDays: savedRetention,
       });
-      setBanner("Tenant communication cadence and retention policy saved.");
+      setBanner(`Saved Tenant Policy: ${savedCadence} / ${savedRetention} days.`);
       await Promise.all([refreshWorkspace().catch(() => {}), loadAdminData()]);
     } catch (err: any) {
       setError(err?.message || "Failed to update governance preferences.");
@@ -849,6 +884,14 @@ export default function BrandsPage() {
 
   async function eraseActiveBrandFiles() {
     if (!activeBrand || erasingBrandData) return;
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(
+        `Permanently hard-erase all uploaded documents and creative files for "${activeBrand.name}"? This cannot be undone.`
+      )
+    ) {
+      return;
+    }
     setErasingBrandData(true);
     setError("");
     try {
@@ -873,7 +916,10 @@ export default function BrandsPage() {
     setError("");
     setBanner("");
     try {
-      await apiRequest("/businesses", { method: "POST", body: bizForm });
+      const res = await apiRequest<{ business?: any }>("/businesses", { method: "POST", body: bizForm });
+      if (res?.business) {
+        addBusinessLocal(res.business);
+      }
       setNewBizOpen(false);
       setBizForm({ name: "", industry: "", geography: "", description: "" });
       setBanner("Business created.");
@@ -963,6 +1009,12 @@ export default function BrandsPage() {
 
   async function deleteBrand(brand: { id: string; name: string }) {
     if (isDeleting(brand.id)) return;
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(`Delete brand "${brand.name}" and its isolated workspace data? This cannot be undone.`)
+    ) {
+      return;
+    }
     markDeleting(brand.id, true);
     setError("");
     try {
@@ -982,6 +1034,12 @@ export default function BrandsPage() {
 
   async function deleteBusiness(biz: { id: string; name: string; brands?: any[] }) {
     if (isDeleting(biz.id)) return;
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(`Delete business "${biz.name}" and all nested brands? This cannot be undone.`)
+    ) {
+      return;
+    }
     markDeleting(biz.id, true);
     setError("");
     try {
@@ -1118,12 +1176,26 @@ export default function BrandsPage() {
                 silently overwritten.
               </p>
             </div>
-            <button
-              onClick={() => setFactOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" /> Add Confirmed Fact
-            </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              {facts.some((f) => f.provenance === "PENDING_CONFIRMATION") && (
+                <button
+                  type="button"
+                  onClick={confirmAllPendingFacts}
+                  disabled={confirmingPending}
+                  className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {confirmingPending
+                    ? "Confirming..."
+                    : `Confirm All Pending (${facts.filter((f) => f.provenance === "PENDING_CONFIRMATION").length})`}
+                </button>
+              )}
+              <button
+                onClick={() => setFactOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Confirmed Fact
+              </button>
+            </div>
           </div>
 
           <div className="space-y-3">
@@ -1793,7 +1865,7 @@ export default function BrandsPage() {
                           disabled={erasingBrandData}
                           className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                         >
-                          {erasingBrandData ? "Erasing..." : `Erase Files for ${activeBrand.name}`}
+                          {erasingBrandData ? "Erasing..." : `Hard-Erase Brand Data & Files (${activeBrand.name})`}
                         </button>
                       )}
                     </div>
@@ -1962,7 +2034,7 @@ export default function BrandsPage() {
       {/* New Business Modal */}
       {newBizOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={createBusiness} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+          <form onSubmit={createBusiness} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <h3 className="text-base font-bold text-slate-900">Create Business</h3>
             <input
               required
@@ -2015,7 +2087,7 @@ export default function BrandsPage() {
       {/* New Brand Modal */}
       {newBrandOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={createBrand} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+          <form onSubmit={createBrand} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <h3 className="text-base font-bold text-slate-900">
               Create Brand
             </h3>
