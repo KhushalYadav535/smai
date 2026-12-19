@@ -537,6 +537,7 @@ export default function ConversationPage() {
 
   async function restoreConversation(convId: string) {
     setError("");
+    const targetConv = conversations.find((c) => c.id === convId) || null;
     const remaining = conversations.filter((c) => c.id !== convId);
     setConversations(remaining);
     if (activeConvIdRef.current === convId) {
@@ -548,7 +549,10 @@ export default function ConversationPage() {
     try {
       await apiRequest(`/conversations/${convId}`, { method: "PATCH", body: { status: "ACTIVE" } });
       setThreadViewStatus("ACTIVE");
-      await loadConversations(activeBrand?.id, false, "ACTIVE");
+      if (targetConv) {
+        setConversations([{ ...targetConv, status: "ACTIVE" } as any]);
+      }
+      await loadConversations(activeBrand?.id, true, "ACTIVE");
       activeConvIdRef.current = convId;
       setActiveConvId(convId);
       setViewMode("chat");
@@ -744,12 +748,18 @@ export default function ConversationPage() {
       const convId = await ensureActiveConversationId(`${activeBrand.name} Thread`);
       const form = new FormData();
       form.append("file", file);
-      const res = await apiRequest<{ attachment: { id: string } }>(
+      const res = await apiRequest<{ attachment: { id: string }; deduplicated?: boolean }>(
         `/conversations/${convId}/attachments`,
         { method: "POST", body: form, isFormData: true }
       );
-      setAttachmentIds((prev) => [...prev, res.attachment.id]);
-      setAttachmentNames((prev) => [...prev, file.name]);
+      setAttachmentIds((prev) => (prev.includes(res.attachment.id) ? prev : [...prev, res.attachment.id]));
+      setAttachmentNames((prev) => [
+        ...prev,
+        res.deduplicated ? `${file.name} (reused existing)` : file.name,
+      ]);
+      if (res.deduplicated) {
+        setError("");
+      }
     } catch (err: any) {
       setError(err?.message || "Attachment upload failed.");
     } finally {

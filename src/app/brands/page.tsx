@@ -1100,6 +1100,8 @@ export default function BrandsPage() {
       title: "Delete Brand",
       description: `Delete brand "${brand.name}" and its isolated workspace data? This cannot be undone.`,
       confirmLabel: "Delete Brand",
+      requireTypedText: brand.name,
+      requireTypedLabel: `Type exact brand name "${brand.name}" to enable deletion:`,
       action: async () => {
         if (isDeleting(brand.id)) return;
         markDeleting(brand.id, true);
@@ -1440,11 +1442,16 @@ export default function BrandsPage() {
                 <button
                   type="submit"
                   disabled={uploadingDoc}
-                  className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
                 >
-                  Extract
+                  {uploadingDoc ? "Extracting..." : "Extract"}
                 </button>
               </div>
+              {uploadingDoc && (
+                <p className="text-[11px] text-indigo-700 font-medium">
+                  Fetching and extracting reference URL content — large pages can take 30–90 seconds...
+                </p>
+              )}
             </form>
           </div>
 

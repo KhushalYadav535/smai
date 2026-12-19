@@ -339,6 +339,11 @@ export default function ContentStudioPage() {
   const [form, setForm] = useState({
     topic: "",
     objective: "",
+    coreCopy: "",
+    cta: "",
+    hashtags: "",
+    contentPlanId: "" as string,
+    slotId: "" as string,
     contentType: "SINGLE_IMAGE",
     platforms: ["LINKEDIN", "INSTAGRAM"],
     scheduledFor: "",
@@ -424,19 +429,34 @@ export default function ContentStudioPage() {
     setBanner("");
     try {
       const submittedForApproval = Boolean(form.submitForApproval);
+      const parsedHashtags = form.hashtags
+        .split(/[\s,]+/)
+        .map((h) => h.trim())
+        .filter(Boolean)
+        .map((h) => (h.startsWith("#") ? h : `#${h}`));
       const res = await apiRequest<{
         contentItem: ContentItem;
         autonomy?: { autoApproved?: boolean; autonomyLevel?: string; queuedJobs?: any[] };
       }>(`/brands/${activeBrand.id}/content`, {
         method: "POST",
         body: {
-          ...form,
+          topic: form.topic,
+          objective: form.objective,
+          coreCopy: form.coreCopy || undefined,
+          cta: form.cta || undefined,
+          hashtags: parsedHashtags.length > 0 ? parsedHashtags : undefined,
+          contentType: form.contentType,
+          contentPlanId: form.contentPlanId || null,
+          slotId: form.slotId || null,
           platforms: Array.from(new Set(form.platforms)),
           scheduledFor: form.scheduledFor || null,
+          generateWithAi: form.generateWithAi,
+          generateVisualCard: form.generateVisualCard,
+          submitForApproval: form.submitForApproval,
         },
       });
       setCreateOpen(false);
-      setForm({ ...form, topic: "", objective: "" });
+      setForm({ ...form, topic: "", objective: "", coreCopy: "", cta: "", hashtags: "", contentPlanId: "", slotId: "" });
       setItems((prev) => [res.contentItem, ...prev.filter((i) => i.id !== res.contentItem.id)]);
       setSelectedId(res.contentItem.id);
       setSelectedVer(res.contentItem.currentVersion);
@@ -775,7 +795,7 @@ export default function ContentStudioPage() {
     setError("");
     setBanner("");
     try {
-      await apiRequest("/assets/generate-concept", {
+      const res = await apiRequest<{ asset?: CreativeAsset; deduplicated?: boolean }>("/assets/generate-concept", {
         method: "POST",
         body: {
           brandId: activeBrand.id,
@@ -784,7 +804,11 @@ export default function ContentStudioPage() {
           subtext: activeVersion?.cta || activeBrand.positioning || "",
         },
       });
-      setBanner(`Generated and attached a new AI visual concept card to "${activeItem.topic}".`);
+      setBanner(
+        res?.deduplicated
+          ? `Identical visual card already exists for "${activeItem.topic}" — reused existing asset.`
+          : `Generated and attached a new AI visual concept card to "${activeItem.topic}".`
+      );
       await loadContent(true);
     } catch (err: any) {
       setError(err?.message || "Visual concept generation failed.");
@@ -1163,6 +1187,11 @@ export default function ContentStudioPage() {
                                 ...form,
                                 topic: slot.topic,
                                 objective: `Execute ${slot.pillar} slot for ${slot.dayLabel}`,
+                                coreCopy: "",
+                                cta: "",
+                                hashtags: "",
+                                contentPlanId: plan.id || "",
+                                slotId: slot.id || "",
                                 contentType: slot.contentType || "SINGLE_IMAGE",
                                 platforms: [slot.platform || "LINKEDIN"],
                               });
@@ -1419,7 +1448,9 @@ export default function ContentStudioPage() {
                               if (res.created !== false) createdCount += 1;
                             }
                             setBanner(
-                              `Queued ${createdCount} job(s) for ${targets.join(", ")} in Automation & Publish Queue.`
+                              createdCount > 0
+                                ? `Queued ${createdCount} new job(s) for ${targets.join(", ")} in Automation & Publish Queue.`
+                                : `0 new job(s) added — already queued for ${targets.join(", ")} in Automation & Publish Queue.`
                             );
                             await loadContent();
                           } catch (err: any) {
@@ -1814,6 +1845,45 @@ export default function ContentStudioPage() {
                 Submit immediately for human approval
               </label>
             </div>
+
+            {!form.generateWithAi && (
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <p className="text-[11px] font-medium text-slate-600">
+                  Manual mode (AI copy off): your copy, CTA, and hashtags are saved verbatim. QA requires Core Copy (&ge; 15 chars) and CTA (&ge; 3 chars) when submitting.
+                </p>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Core Copy</label>
+                  <textarea
+                    rows={3}
+                    value={form.coreCopy}
+                    onChange={(e) => setForm({ ...form, coreCopy: e.target.value })}
+                    placeholder="Write your post copy directly..."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Call to Action (CTA)</label>
+                    <input
+                      required={form.submitForApproval}
+                      value={form.cta}
+                      onChange={(e) => setForm({ ...form, cta: e.target.value })}
+                      placeholder="e.g., Shop refill kits"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Hashtags (comma/space)</label>
+                    <input
+                      value={form.hashtags}
+                      onChange={(e) => setForm({ ...form, hashtags: e.target.value })}
+                      placeholder="#BrandName #Refill"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="flex justify-end gap-2">
               <button

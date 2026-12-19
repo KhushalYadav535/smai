@@ -859,6 +859,10 @@ export default function AutomationPage() {
                               const r = await apiRequest<any>(`/brands/${activeBrand.id}/proactive/sense`, {
                                 method: "POST",
                               });
+                              // Z74: Immediately sync today's digest snapshot so proposal counts never lag behind sensing
+                              await apiRequest(`/brands/${activeBrand.id}/daily-digest/generate`, {
+                                method: "POST",
+                              }).catch(() => {});
                               return `Sensing complete: ${r.signalsCreated ?? 0} new signal(s), ${r.autoExecuted ?? 0} auto-executed.`;
                             })
                           }
@@ -919,6 +923,11 @@ export default function AutomationPage() {
                                   disabled={busyAction === `prop-no-${p.id}`}
                                   onClick={() =>
                                     runAction(`prop-no-${p.id}`, async () => {
+                                      setProposals((prev) =>
+                                        prev.map((row) =>
+                                          row.id === p.id ? { ...row, status: "DISMISSED" } : row
+                                        )
+                                      );
                                       await apiRequest(`/proactive/proposals/${p.id}/dismiss`, { method: "POST" });
                                       return `Dismissed "${p.triggerSummary || p.actionType}".`;
                                     })
@@ -975,6 +984,9 @@ export default function AutomationPage() {
                         Generate Now
                       </button>
                     )}
+                  </div>
+                  <div className="p-2.5 rounded-lg border border-indigo-100 bg-indigo-50/60 text-[11px] text-indigo-800 font-medium">
+                    Live pending proposals: {proposals.filter((p) => p.status === "PROPOSED").length}
                   </div>
                   {digests.length === 0 ? (
                     <p className="text-xs text-slate-500">No digests generated yet for {activeBrand.name}.</p>
