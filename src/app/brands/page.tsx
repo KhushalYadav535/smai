@@ -103,6 +103,7 @@ export default function BrandsPage() {
 
   const [urlInput, setUrlInput] = useState("");
   const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [ingestingUrl, setIngestingUrl] = useState(false);
   const [domainText, setDomainText] = useState("");
   const [researchQuery, setResearchQuery] = useState("");
   const [researchCategory, setResearchCategory] = useState("COMPETITOR");
@@ -156,6 +157,7 @@ export default function BrandsPage() {
   const confirmingDocRef = useRef<string | null>(null);
   const attachingSocialRef = useRef(false);
   const uploadingDocRef = useRef(false);
+  const ingestingUrlRef = useRef(false);
   const invitingMemberRef = useRef(false);
   const savingPolicyRef = useRef(false);
   const [updatingMemberId, setUpdatingMemberId] = useState<string | null>(null);
@@ -452,9 +454,9 @@ export default function BrandsPage() {
 
   async function handleUrlIngest(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand || !activeBusiness || !urlInput || uploadingDocRef.current) return;
-    uploadingDocRef.current = true;
-    setUploadingDoc(true);
+    if (!activeBrand || !activeBusiness || !urlInput || ingestingUrlRef.current) return;
+    ingestingUrlRef.current = true;
+    setIngestingUrl(true);
     setError("");
     setBanner("");
     try {
@@ -475,8 +477,8 @@ export default function BrandsPage() {
     } catch (err: any) {
       setError(err?.message || "URL ingestion failed.");
     } finally {
-      uploadingDocRef.current = false;
-      setUploadingDoc(false);
+      ingestingUrlRef.current = false;
+      setIngestingUrl(false);
     }
   }
 
@@ -828,9 +830,15 @@ export default function BrandsPage() {
     setError("");
     try {
       if (hasAccess) {
+        setBrandMembers((prev) => prev.filter((m) => m.userId !== userId));
         await apiRequest(`/brands/${activeBrand.id}/members/${userId}`, { method: "DELETE" });
         setBanner(`Removed explicit restriction assignment for ${activeBrand.name}.`);
       } else {
+        setBrandMembers((prev) =>
+          prev.some((m) => m.userId === userId)
+            ? prev
+            : [...prev, { userId, role: memberRole, brandId: activeBrand.id }]
+        );
         await apiRequest(`/brands/${activeBrand.id}/members`, { method: "POST", body: { userId, role: memberRole } });
         setBanner(`Assigned member (${memberRole}) access on ${activeBrand.name}. Workspace Owners & Admins keep full access.`);
       }
@@ -1441,13 +1449,13 @@ export default function BrandsPage() {
                 />
                 <button
                   type="submit"
-                  disabled={uploadingDoc}
+                  disabled={ingestingUrl}
                   className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
                 >
-                  {uploadingDoc ? "Extracting..." : "Extract"}
+                  {ingestingUrl ? "Extracting..." : "Extract"}
                 </button>
               </div>
-              {uploadingDoc && (
+              {ingestingUrl && (
                 <p className="text-[11px] text-indigo-700 font-medium">
                   Fetching and extracting reference URL content — large pages can take 30–90 seconds...
                 </p>

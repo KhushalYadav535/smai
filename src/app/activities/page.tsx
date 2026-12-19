@@ -1298,7 +1298,7 @@ export default function ActivitiesPage() {
                       </div>
                       {ev.createdAt && (
                         <span className="text-[11px] text-slate-500 shrink-0">
-                          {new Date(ev.createdAt).toLocaleString()}
+                          {new Date(ev.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZoneName: "short" })}
                         </span>
                       )}
                     </div>
@@ -1321,7 +1321,7 @@ export default function ActivitiesPage() {
                 </div>
                 <div className="flex items-center gap-3 text-slate-500 shrink-0">
                   <StatusBadge status={log.outcome} />
-                  <span>{new Date(log.createdAt).toLocaleString()}</span>
+                  <span>{new Date(log.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZoneName: "short" })}</span>
                 </div>
               </div>
             ))}

@@ -280,6 +280,8 @@ export default function ContentStudioPage() {
   const [planObjective, setPlanObjective] = useState("");
   const [planCadence, setPlanCadence] = useState("3");
   const [uploadingAsset, setUploadingAsset] = useState(false);
+  const [confirmingAssetId, setConfirmingAssetId] = useState<string | null>(null);
+  const [queueingPostId, setQueueingPostId] = useState<string | null>(null);
   const [regeneratingVariants, setRegeneratingVariants] = useState(false);
   const [generatingVisual, setGeneratingVisual] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -557,12 +559,35 @@ export default function ContentStudioPage() {
   }
 
   async function confirmAssetMetadata(assetId: string) {
+    if (confirmingAssetId) return;
+    setConfirmingAssetId(assetId);
+    setError("");
     try {
       await apiRequest(`/assets/${assetId}/confirm-metadata`, { method: "POST", body: {} });
-      setBanner("AI asset metadata confirmed.");
+      // Z79: Immediately flip confirmed badge & show confirmation banner
+      setAssets((prev) =>
+        prev.map((a) =>
+          a.id === assetId
+            ? { ...a, aiMetadata: { ...(a.aiMetadata || {}), confirmed: true } }
+            : a
+        )
+      );
+      setItems((prev) =>
+        prev.map((it) => ({
+          ...it,
+          assets: (it.assets || []).map((a) =>
+            a.id === assetId
+              ? { ...a, aiMetadata: { ...(a.aiMetadata || {}), confirmed: true } }
+              : a
+          ),
+        }))
+      );
+      setBanner("AI caption & tags confirmed.");
       await loadContent(true);
     } catch (err: any) {
       setError(err?.message || "Failed to confirm metadata.");
+    } finally {
+      setConfirmingAssetId(null);
     }
   }
 
@@ -1068,14 +1093,19 @@ export default function ContentStudioPage() {
                     )}
                   </div>
                   <div className="flex items-center gap-2 pt-1">
-                    {asset.aiMetadata && !asset.aiMetadata.confirmed && (
+                    {asset.aiMetadata && !asset.aiMetadata.confirmed ? (
                       <button
+                        disabled={confirmingAssetId === asset.id}
                         onClick={() => confirmAssetMetadata(asset.id)}
-                        className="flex-1 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-semibold cursor-pointer"
+                        className="flex-1 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-semibold cursor-pointer disabled:opacity-50"
                       >
-                        Confirm AI Caption & Tags
+                        {confirmingAssetId === asset.id ? "Confirming..." : "Confirm AI Caption & Tags"}
                       </button>
-                    )}
+                    ) : asset.aiMetadata?.confirmed ? (
+                      <span className="flex-1 py-1.5 px-2 rounded-lg bg-emerald-50 border border-emerald-100 text-emerald-700 font-semibold text-center">
+                        Caption &amp; Tags Confirmed
+                      </span>
+                    ) : null}
                     <button
                       onClick={() => deleteAsset(asset.id)}
                       disabled={isDeleting(asset.id)}
@@ -1423,8 +1453,10 @@ export default function ContentStudioPage() {
                     <>
                       <button
                         type="button"
+                        disabled={queueingPostId === activeItem.id}
                         onClick={async () => {
-                          if (!activeItem) return;
+                          if (!activeItem || queueingPostId) return;
+                          setQueueingPostId(activeItem.id);
                           setError("");
                           setBanner("");
                           try {
@@ -1452,14 +1484,21 @@ export default function ContentStudioPage() {
                                 ? `Queued ${createdCount} new job(s) for ${targets.join(", ")} in Automation & Publish Queue.`
                                 : `0 new job(s) added — already queued for ${targets.join(", ")} in Automation & Publish Queue.`
                             );
-                            await loadContent();
+                            await loadContent(true);
                           } catch (err: any) {
                             setError(err?.message || "Failed to queue item for publishing.");
+                          } finally {
+                            setQueueingPostId(null);
                           }
                         }}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                       >
-                        <Send className="h-3.5 w-3.5" /> Queue for Publish
+                        {queueingPostId === activeItem.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Send className="h-3.5 w-3.5" />
+                        )}{" "}
+                        {queueingPostId === activeItem.id ? "Queueing..." : "Queue for Publish"}
                       </button>
                       <button
                         type="button"
@@ -1620,7 +1659,11 @@ export default function ContentStudioPage() {
                 <>
                   {/* Attached Assets */}
                   {activeItem.assets?.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] text-slate-500">
+                        Attached assets ({activeItem.assets.length}) — Visual Card/Pick Asset adds or reuses matching assets; exported packages match these tiles verbatim.
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {activeItem.assets.map((asset) => (
                         <div
                           key={asset.id}
@@ -1646,6 +1689,7 @@ export default function ContentStudioPage() {
                           </div>
                         </div>
                       ))}
+                      </div>
                     </div>
                   )}
 
@@ -2114,6 +2158,18 @@ export default function ContentStudioPage() {
                   method: "PATCH",
                   body: { calendarItems: baseSlots },
                 });
+                // Z81: Immediately update local contentPlans state so edited slot topic shows right away
+                setContentPlans((prev) =>
+                  prev.map((p) =>
+                    p.id === editingSlot.planId
+                      ? {
+                          ...p,
+                          calendarItems: baseSlots,
+                          slots: p.slots?.length ? baseSlots : p.slots,
+                        }
+                      : p
+                  )
+                );
                 setEditingSlot(null);
                 setBanner("Content plan slot updated.");
                 await loadContent(true);

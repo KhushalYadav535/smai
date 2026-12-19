@@ -317,7 +317,12 @@ export default function AutomationPage() {
                           key={lvl}
                           type="button"
                           disabled={!isAdmin}
-                          onClick={() => setSelectedLevel(lvl)}
+                          onClick={() => {
+                            setSelectedLevel(lvl);
+                            if (brandPolicy && lvl !== brandPolicy.autonomyLevel) {
+                              setManualOverride(true);
+                            }
+                          }}
                           className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer disabled:cursor-not-allowed ${
                             active
                               ? "border-indigo-500 bg-indigo-50/60 ring-1 ring-indigo-500/30"
@@ -396,7 +401,7 @@ export default function AutomationPage() {
                         checked={manualOverride}
                         onChange={(e) => setManualOverride(e.target.checked)}
                       />
-                      Pin level (prevent automatic promotion; safety demotion still applies)
+                      Pin level (prevent automatic promotion; safety demotion still applies — manual level changes auto-pin)
                     </label>
                     <label className="inline-flex items-center gap-2 cursor-pointer">
                       <input
@@ -420,6 +425,7 @@ export default function AutomationPage() {
                             body: {
                               autonomyLevel: selectedLevel,
                               manualOverride,
+                              unpinAutoPromote: !manualOverride && selectedLevel === brandPolicy?.autonomyLevel,
                               maxPostsPerDay,
                               maxProactivePerDay,
                               prohibitedClaims: prohibitedText
@@ -490,11 +496,23 @@ export default function AutomationPage() {
                         onClick={() =>
                           runAction("brand-kill", async () => {
                             const next = !brandPolicy?.killSwitchActive;
-                            await apiRequest(`/brands/${activeBrand.id}/kill-switch`, {
+                            const res = await apiRequest<any>(`/brands/${activeBrand.id}/kill-switch`, {
                               method: "POST",
                               body: { active: next, reason: killReason || (next ? "Manual brand pause" : "Resumed") },
                             });
-                            return next ? `Brand kill switch ENABLED for ${activeBrand.name}.` : `Brand kill switch cleared for ${activeBrand.name}.`;
+                            if (next) {
+                              setBrandPolicy((prev: any) => (prev ? { ...prev, killSwitchActive: true } : prev));
+                              setJobs((prev) =>
+                                prev.map((j) =>
+                                  j.status === "QUEUED"
+                                    ? { ...j, status: "HELD", holdReason: "Held by emergency brand kill switch." }
+                                    : j
+                                )
+                              );
+                              return `Brand kill switch ENABLED for ${activeBrand.name} (${res.heldCount ?? 0} queued job(s) held immediately).`;
+                            }
+                            setBrandPolicy((prev: any) => (prev ? { ...prev, killSwitchActive: false } : prev));
+                            return `Brand kill switch cleared for ${activeBrand.name}.`;
                           })
                         }
                         className={`w-full py-2 px-3 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50 ${
@@ -512,11 +530,23 @@ export default function AutomationPage() {
                         onClick={() =>
                           runAction("tenant-kill", async () => {
                             const next = !tenantState?.killSwitchActive;
-                            await apiRequest(`/tenant/kill-switch`, {
+                            const res = await apiRequest<any>(`/tenant/kill-switch`, {
                               method: "POST",
                               body: { active: next, reason: killReason || (next ? "Tenant-wide pause" : "Resumed") },
                             });
-                            return next ? "Tenant-wide kill switch ENABLED." : "Tenant-wide kill switch cleared.";
+                            if (next) {
+                              setTenantState((prev: any) => (prev ? { ...prev, killSwitchActive: true } : prev));
+                              setJobs((prev) =>
+                                prev.map((j) =>
+                                  j.status === "QUEUED"
+                                    ? { ...j, status: "HELD", holdReason: "Held by tenant-wide emergency kill switch." }
+                                    : j
+                                )
+                              );
+                              return `Tenant-wide kill switch ENABLED (${res.heldCount ?? 0} queued job(s) held immediately).`;
+                            }
+                            setTenantState((prev: any) => (prev ? { ...prev, killSwitchActive: false } : prev));
+                            return "Tenant-wide kill switch cleared.";
                           })
                         }
                         className={`w-full py-2 px-3 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-50 ${
@@ -634,8 +664,11 @@ export default function AutomationPage() {
                                   type="button"
                                   onClick={() =>
                                     runAction(`retry-${job.id}`, async () => {
-                                      await apiRequest(`/publish-queue/${job.id}/retry`, { method: "POST" });
-                                      return `Re-queued ${job.platform} publish job.`;
+                                      const res = await apiRequest<any>(`/publish-queue/${job.id}/retry`, { method: "POST" });
+                                      if (res.job) {
+                                        setJobs((prev) => prev.map((row) => (row.id === job.id ? res.job : row)));
+                                      }
+                                      return res.message || `Re-queued ${job.platform} publish job.`;
                                     })
                                   }
                                   className="px-2.5 py-1 rounded border border-indigo-200 text-indigo-700 hover:bg-indigo-50 font-semibold cursor-pointer"
@@ -648,6 +681,13 @@ export default function AutomationPage() {
                                   type="button"
                                   onClick={() =>
                                     runAction(`cancel-${job.id}`, async () => {
+                                      setJobs((prev) =>
+                                        prev.map((row) =>
+                                          row.id === job.id
+                                            ? { ...row, status: "CANCELLED", holdReason: "Cancelled by operator." }
+                                            : row
+                                        )
+                                      );
                                       await apiRequest(`/publish-queue/${job.id}/cancel`, { method: "POST" });
                                       return `Cancelled ${job.platform} publish job.`;
                                     })
@@ -926,6 +966,11 @@ export default function AutomationPage() {
                                       setProposals((prev) =>
                                         prev.map((row) =>
                                           row.id === p.id ? { ...row, status: "DISMISSED" } : row
+                                        )
+                                      );
+                                      setSignals((prev) =>
+                                        prev.map((sig) =>
+                                          sig.id === p.signalId ? { ...sig, status: "DISMISSED" } : sig
                                         )
                                       );
                                       await apiRequest(`/proactive/proposals/${p.id}/dismiss`, { method: "POST" });
