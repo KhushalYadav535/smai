@@ -219,6 +219,7 @@ export default function ConversationPage() {
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const convLoadSeqRef = useRef(0);
   const workspaceMenuRef = useRef<HTMLDivElement | null>(null);
   const helpMenuRef = useRef<HTMLDivElement | null>(null);
   const statusMenuRef = useRef<HTMLDivElement | null>(null);
@@ -297,12 +298,13 @@ export default function ConversationPage() {
       const targetBrandId = brandIdOverride || activeBrand?.id;
       const targetStatus = statusOverride || threadViewStatus;
       if (!targetBrandId) return;
+      const seq = ++convLoadSeqRef.current;
       if (!silent) setLoadingThreads(true);
       try {
         const res = await apiRequest<{ conversations: ConversationSummary[] }>(
           `/conversations?brandId=${targetBrandId}&status=${targetStatus}`
         );
-        if (activeBrandIdRef.current !== targetBrandId) return;
+        if (seq !== convLoadSeqRef.current || activeBrandIdRef.current !== targetBrandId) return;
         const list = res.conversations || [];
         setConversations(list);
         const urlCid =
@@ -505,11 +507,12 @@ export default function ConversationPage() {
     }
     setError("");
     const previousTitle = conversations.find((c) => c.id === convId)?.title;
+    convLoadSeqRef.current += 1;
     setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, title: trimmed } : c)));
     setRenamingConvId(null);
     try {
       await apiRequest(`/conversations/${convId}`, { method: "PATCH", body: { title: trimmed } });
-      loadConversations(undefined, true);
+      await loadConversations(undefined, true);
     } catch (err: any) {
       if (previousTitle !== undefined) {
         setConversations((prev) => prev.map((c) => (c.id === convId ? { ...c, title: previousTitle } : c)));
@@ -544,6 +547,7 @@ export default function ConversationPage() {
   async function archiveConversation(convId: string) {
     setError("");
     const remaining = conversations.filter((c) => c.id !== convId);
+    convLoadSeqRef.current += 1;
     setConversations(remaining);
     if (activeConvIdRef.current === convId) {
       activeConvIdRef.current = null;
@@ -585,7 +589,8 @@ export default function ConversationPage() {
     textToSend?: string,
     skipClarification = false,
     allowDuplicate = false,
-    regenerateReplyOnly = false
+    regenerateReplyOnly = false,
+    originalIntent?: string | null
   ) {
     setThreadMenuOpen(false);
     setWorkspaceOpen(false);
@@ -633,13 +638,16 @@ export default function ConversationPage() {
           skip_clarification: skipClarification,
           allow_duplicate: allowDuplicate || regenerateReplyOnly,
           regenerate_reply: regenerateReplyOnly,
+          ...(originalIntent ? { original_intent: originalIntent } : {}),
         },
       });
 
       pendingSendKeyRef.current = null;
-      if (!textToSend) setInputText("");
-      setAttachmentIds([]);
-      setAttachmentNames([]);
+      if (!regenerateReplyOnly) {
+        setInputText("");
+        setAttachmentIds([]);
+        setAttachmentNames([]);
+      }
       setOptimisticUserPrompt(null);
       if (sendRes?.workflow) {
         const launchedWf = sendRes.workflow;
@@ -999,10 +1007,12 @@ export default function ConversationPage() {
                       value={renameDraft}
                       onChange={(e) => setRenameDraft(e.target.value)}
                       onKeyDown={(e) => {
+                        e.stopPropagation();
                         if (e.key === "Enter") {
                           e.preventDefault();
                           saveRenameConversation(conv.id);
                         } else if (e.key === "Escape") {
+                          e.preventDefault();
                           setRenamingConvId(null);
                         }
                       }}
@@ -1745,7 +1755,7 @@ export default function ConversationPage() {
                                     if (isFailedWf && activeConvId) {
                                       retryWorkflowSafe(linkedWf.id, activeConvId);
                                     } else {
-                                      sendMessage(prevUserMsg.content, true, true, hasLinkedWorkflow);
+                                      sendMessage(prevUserMsg.content, true, true, true, msg.intent || null);
                                     }
                                   }}
                                   disabled={sending}
@@ -1764,7 +1774,35 @@ export default function ConversationPage() {
                             })()}
                         </div>
 
-                        <div className="whitespace-pre-wrap">{msg.content}</div>
+                        <div className="whitespace-pre-wrap">
+                          {msg.content.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g).map((part, pIdx) => {
+                            if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+                              return <strong key={pIdx} className="font-semibold">{part.slice(2, -2)}</strong>;
+                            }
+                            if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+                              return (
+                                <code key={pIdx} className={`px-1 py-0.5 rounded text-[12px] font-mono ${isUser ? "bg-indigo-500/50 text-white" : "bg-slate-200/70 text-slate-800"}`}>
+                                  {part.slice(1, -1)}
+                                </code>
+                              );
+                            }
+                            const linkMatch = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+                            if (linkMatch) {
+                              return (
+                                <a
+                                  key={pIdx}
+                                  href={linkMatch[2]}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={`underline font-medium ${isUser ? "text-white" : "text-indigo-600 hover:text-indigo-800"}`}
+                                >
+                                  {linkMatch[1]}
+                                </a>
+                              );
+                            }
+                            return <React.Fragment key={pIdx}>{part}</React.Fragment>;
+                          })}
+                        </div>
 
                         {((msg.attachmentIds && msg.attachmentIds.length > 0) ||
                           payload?.attachedAssets?.length > 0 ||

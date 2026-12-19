@@ -72,6 +72,7 @@ interface WorkspaceContextValue {
   patchBusinessLocal: (businessId: string, patch: Partial<BusinessSummary>) => void;
   patchBrandLocal: (brandId: string, patch: Partial<BrandSummary>) => void;
   addBusinessLocal: (biz: BusinessSummary) => void;
+  addBrandLocal: (brand: BrandSummary) => void;
   logout: () => void;
 }
 
@@ -210,6 +211,18 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const addBrandLocal = useCallback((brand: BrandSummary) => {
+    if (!brand?.id || !brand?.businessId) return;
+    mutationSeqRef.current += 1;
+    setBusinesses((prev) =>
+      prev.map((b) => {
+        if (b.id !== brand.businessId) return b;
+        if ((b.brands || []).some((br) => br.id === brand.id)) return b;
+        return { ...b, brands: [...(b.brands || []), brand] };
+      })
+    );
+  }, []);
+
   const refreshWorkspace = useCallback(async () => {
     const token = getStoredToken();
     if (!token) {
@@ -335,6 +348,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         patchBusinessLocal,
         patchBrandLocal,
         addBusinessLocal,
+        addBrandLocal,
         logout,
       }}
     >

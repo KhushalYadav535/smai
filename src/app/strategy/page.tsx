@@ -314,7 +314,17 @@ export default function StrategyPage() {
     try {
       await apiRequest(`/strategies/${activeStrategy.id}/submit`, { method: "POST" });
       setStrategies((prev) =>
-        prev.map((s) => (s.id === activeStrategy.id ? { ...s, status: "IN_REVIEW" } : s))
+        prev.map((s) =>
+          s.id === activeStrategy.id
+            ? {
+                ...s,
+                status: "IN_REVIEW",
+                versions: (s.versions || []).map((v) =>
+                  v.version === activeStrategy.currentVersion ? { ...v, status: "IN_REVIEW" } : v
+                ),
+              }
+            : s
+        )
       );
       adjustPendingApprovals(activeBrand.id, 1);
       setBanner(`Submitted ${activeStrategy.title} v${activeStrategy.currentVersion} for approval.`);

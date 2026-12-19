@@ -321,12 +321,34 @@ export default function ActivitiesPage() {
 
   async function pauseWorkflow(id: string) {
     setError("");
+    const reason = "Paused by user.";
+    setActivities((prev) =>
+      prev.map((act) =>
+        act.id === id
+          ? {
+              ...act,
+              isPaused: true,
+              pauseReason: reason,
+              status: act.status === "RUNNING" ? "RUNNING" : "WAITING_FOR_USER",
+            }
+          : act
+      )
+    );
     try {
-      await apiRequest(`/activities/${id}/pause`, { method: "POST", body: { reason: "Paused by user." } });
+      const res = await apiRequest<{ activity?: Partial<ActivityWorkflow> }>(`/activities/${id}/pause`, {
+        method: "POST",
+        body: { reason },
+      });
+      if (res?.activity) {
+        setActivities((prev) =>
+          prev.map((act) => (act.id === id ? { ...act, ...res.activity, isPaused: true } : act))
+        );
+      }
       setBanner("Workflow chain paused cleanly.");
-      await loadAll();
+      await loadAll(false, true);
     } catch (err: any) {
       setError(err?.message || "Pause failed.");
+      await loadAll(false, true);
     }
   }
 

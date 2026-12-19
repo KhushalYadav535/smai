@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Calendar, Edit3, Loader2, Megaphone, MessageSquarePlus, Plus, Send, Sparkles, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { apiRequest } from "@/lib/api";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -80,6 +81,13 @@ export default function CampaignsPage() {
   const savingEditRef = useRef(false);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    action: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [missingChannelsWf, setMissingChannelsWf] = useState<{
     id: string;
     title?: string;
@@ -276,43 +284,41 @@ export default function CampaignsPage() {
     }
   }
 
-  async function deleteCampaign(campaignId: string) {
+  function deleteCampaign(campaignId: string) {
     if (deletingRef.current) return;
     const targetName = campaigns.find((c) => c.id === campaignId)?.name || "this campaign";
-    if (typeof window !== "undefined" && !window.confirm(`Delete campaign "${targetName}"? This cannot be undone.`)) {
-      return;
-    }
-    deletingRef.current = true;
-    setDeletingId(campaignId);
-    setError("");
-    try {
-      const wasInReview = campaigns.find((c) => c.id === campaignId)?.status === "IN_REVIEW";
-      await apiRequest(`/campaigns/${campaignId}`, { method: "DELETE" });
-      if (selectedId === campaignId) {
-        setSelectedId(null);
-      }
-      setCampaigns((prev) => prev.filter((c) => c.id !== campaignId));
-      if (wasInReview && activeBrand?.id) adjustPendingApprovals(activeBrand.id, -1);
-      setBanner("Campaign deleted.");
-      loadCampaigns(true);
-      refreshWorkspace().catch(() => {});
-    } catch (err: any) {
-      setError(err?.message || "Failed to delete campaign.");
-    } finally {
-      deletingRef.current = false;
-      setDeletingId(null);
-    }
+    setConfirmState({
+      title: "Delete Campaign",
+      description: `Delete campaign "${targetName}" and its versions? This cannot be undone.`,
+      confirmLabel: "Delete Campaign",
+      action: async () => {
+        if (deletingRef.current) return;
+        deletingRef.current = true;
+        setDeletingId(campaignId);
+        setError("");
+        try {
+          const wasInReview = campaigns.find((c) => c.id === campaignId)?.status === "IN_REVIEW";
+          await apiRequest(`/campaigns/${campaignId}`, { method: "DELETE" });
+          if (selectedId === campaignId) {
+            setSelectedId(null);
+          }
+          setCampaigns((prev) => prev.filter((c) => c.id !== campaignId));
+          if (wasInReview && activeBrand?.id) adjustPendingApprovals(activeBrand.id, -1);
+          setBanner("Campaign deleted.");
+          loadCampaigns(true);
+          refreshWorkspace().catch(() => {});
+        } catch (err: any) {
+          setError(err?.message || "Failed to delete campaign.");
+        } finally {
+          deletingRef.current = false;
+          setDeletingId(null);
+        }
+      },
+    });
   }
 
-  async function handleStatusTransition(status: string) {
+  async function executeStatusTransition(status: string) {
     if (!activeCampaign || updatingStatusRef.current) return;
-    if (
-      status === "CANCELLED" &&
-      typeof window !== "undefined" &&
-      !window.confirm(`Cancel campaign "${activeCampaign.name}"?`)
-    ) {
-      return;
-    }
     updatingStatusRef.current = true;
     setUpdatingStatusTo(status);
     setError("");
@@ -352,6 +358,20 @@ export default function CampaignsPage() {
     }
   }
 
+  function handleStatusTransition(status: string) {
+    if (!activeCampaign || updatingStatusRef.current) return;
+    if (status === "CANCELLED") {
+      setConfirmState({
+        title: "Cancel Campaign",
+        description: `Cancel campaign "${activeCampaign.name}"? Cancelled campaigns cannot be resubmitted for approval.`,
+        confirmLabel: "Cancel Campaign",
+        action: () => executeStatusTransition("CANCELLED"),
+      });
+      return;
+    }
+    executeStatusTransition(status);
+  }
+
   async function submitApproval() {
     if (!activeCampaign || !activeBrand || submittingApprovalRef.current) return;
     submittingApprovalRef.current = true;
@@ -361,7 +381,17 @@ export default function CampaignsPage() {
     try {
       await apiRequest(`/campaigns/${activeCampaign.id}/submit`, { method: "POST" });
       setCampaigns((prev) =>
-        prev.map((c) => (c.id === activeCampaign.id ? { ...c, status: "IN_REVIEW" } : c))
+        prev.map((c) =>
+          c.id === activeCampaign.id
+            ? {
+                ...c,
+                status: "IN_REVIEW",
+                versions: (c.versions || []).map((v) =>
+                  v.version === activeCampaign.currentVersion ? { ...v, status: "IN_REVIEW" } : v
+                ),
+              }
+            : c
+        )
       );
       adjustPendingApprovals(activeBrand.id, 1);
       setBanner(`Submitted "${activeCampaign.name}" for human approval.`);
@@ -465,7 +495,14 @@ export default function CampaignsPage() {
             Refresh
           </button>
           <button
-            onClick={() => setCreateOpen(true)}
+            onClick={() => {
+              const preferred =
+                activeBrand?.preferredChannels && activeBrand.preferredChannels.length > 0
+                  ? activeBrand.preferredChannels
+                  : ["LINKEDIN", "INSTAGRAM"];
+              setForm((prev) => ({ ...prev, channels: [...preferred] }));
+              setCreateOpen(true);
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
           >
             <Plus className="h-4 w-4" />
@@ -954,6 +991,26 @@ export default function CampaignsPage() {
         </div>
       )}
 
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ""}
+        description={confirmState?.description || ""}
+        confirmLabel={confirmState?.confirmLabel || "Confirm"}
+        busy={confirmBusy}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmState(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmState) return;
+          setConfirmBusy(true);
+          try {
+            await confirmState.action();
+          } finally {
+            setConfirmBusy(false);
+            setConfirmState(null);
+          }
+        }}
+      />
     </AppShell>
   );
 }

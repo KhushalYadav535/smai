@@ -174,15 +174,13 @@ export function AppShell({
             <LogOut className="h-4 w-4" />
           </button>
         </div>
-        {user.role === "ADMIN" && (
-          <div
-            className="px-1 text-[10px] text-slate-400 flex items-center justify-between"
-            title="Deployed UI and Backend API build commits"
-          >
-            <span>UI {UI_COMMIT}</span>
-            <span>API {apiCommit || "..."}</span>
-          </div>
-        )}
+        <div
+          className="px-1 text-[10px] text-slate-400 flex items-center justify-between font-mono"
+          title="Deployed UI and Backend API build commits"
+        >
+          <span>UI {UI_COMMIT}</span>
+          <span>API {apiCommit || "..."}</span>
+        </div>
       </div>
     </div>
   );

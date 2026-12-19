@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { apiRequest, resolveAssetPreviewSrc, resolveAssetUrl } from "@/lib/api";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -192,9 +193,11 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
   }
 
   return (
-    <div className={`${heightClass} w-full bg-slate-100 flex items-center justify-center overflow-hidden`}>
+    <div className={`${heightClass} w-full shrink-0 bg-slate-100 flex items-center justify-center overflow-hidden`}>
       <img
+        key={`${asset.id}:${asset.signedUrl || ""}`}
         src={resolveAssetPreviewSrc(asset)}
+        loading="eager"
         onError={(e) => {
           const img = e.currentTarget;
           if (img.dataset.fallbackApplied) return;
@@ -319,13 +322,20 @@ export default function ContentStudioPage() {
   const [batchApprovingPlanId, setBatchApprovingPlanId] = useState<string | null>(null);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    action: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const autoSyncPrefRef = useRef<Record<string, boolean>>({});
 
   const [form, setForm] = useState({
     topic: "",
     objective: "",
     contentType: "SINGLE_IMAGE",
-    platforms: ["LINKEDIN", "INSTAGRAM", "X"],
+    platforms: ["LINKEDIN", "INSTAGRAM"],
     scheduledFor: "",
     generateWithAi: true,
     generateVisualCard: true,
@@ -561,51 +571,61 @@ export default function ContentStudioPage() {
     }
   }
 
-  async function deleteContentItem(contentId: string) {
+  function deleteContentItem(contentId: string) {
     if (isDeleting(contentId)) return;
     const targetTopic = items.find((i) => i.id === contentId)?.topic || "this content item";
-    if (typeof window !== "undefined" && !window.confirm(`Delete content item "${targetTopic}"? This cannot be undone.`)) {
-      return;
-    }
-    markDeleting(contentId, true);
-    setError("");
-    if (selectedId === contentId) {
-      setSelectedId(null);
-      setSelectedVer(null);
-    }
-    setItems((prev) => prev.filter((i) => i.id !== contentId));
-    try {
-      await apiRequest(`/content/${contentId}`, { method: "DELETE" });
-      setBanner("Content item deleted.");
-      loadContent(true);
-      refreshWorkspace().catch(() => {});
-    } catch (err: any) {
-      setError(err?.message || "Failed to delete content item.");
-      loadContent(true);
-    } finally {
-      markDeleting(contentId, false);
-    }
+    setConfirmState({
+      title: "Delete Content Item",
+      description: `Delete content item "${targetTopic}" and all versions? This cannot be undone.`,
+      confirmLabel: "Delete Content",
+      action: async () => {
+        if (isDeleting(contentId)) return;
+        markDeleting(contentId, true);
+        setError("");
+        if (selectedId === contentId) {
+          setSelectedId(null);
+          setSelectedVer(null);
+        }
+        setItems((prev) => prev.filter((i) => i.id !== contentId));
+        try {
+          await apiRequest(`/content/${contentId}`, { method: "DELETE" });
+          setBanner("Content item deleted.");
+          loadContent(true);
+          refreshWorkspace().catch(() => {});
+        } catch (err: any) {
+          setError(err?.message || "Failed to delete content item.");
+          loadContent(true);
+        } finally {
+          markDeleting(contentId, false);
+        }
+      },
+    });
   }
 
-  async function deleteContentPlan(planId: string) {
+  function deleteContentPlan(planId: string) {
     if (isDeleting(planId)) return;
     const targetTitle = contentPlans.find((p) => p.id === planId)?.title || "this content plan";
-    if (typeof window !== "undefined" && !window.confirm(`Delete content plan "${targetTitle}"? This cannot be undone.`)) {
-      return;
-    }
-    markDeleting(planId, true);
-    setError("");
-    setContentPlans((prev) => prev.filter((p) => p.id !== planId));
-    try {
-      await apiRequest(`/content-plans/${planId}`, { method: "DELETE" });
-      setBanner("Content plan deleted.");
-      loadContent(true);
-    } catch (err: any) {
-      setError(err?.message || "Failed to delete content plan.");
-      loadContent(true);
-    } finally {
-      markDeleting(planId, false);
-    }
+    setConfirmState({
+      title: "Delete Content Plan",
+      description: `Delete content plan "${targetTitle}"? This cannot be undone.`,
+      confirmLabel: "Delete Plan",
+      action: async () => {
+        if (isDeleting(planId)) return;
+        markDeleting(planId, true);
+        setError("");
+        setContentPlans((prev) => prev.filter((p) => p.id !== planId));
+        try {
+          await apiRequest(`/content-plans/${planId}`, { method: "DELETE" });
+          setBanner("Content plan deleted.");
+          loadContent(true);
+        } catch (err: any) {
+          setError(err?.message || "Failed to delete content plan.");
+          loadContent(true);
+        } finally {
+          markDeleting(planId, false);
+        }
+      },
+    });
   }
 
   async function submitPlanForApproval(planId: string) {
@@ -834,7 +854,14 @@ export default function ContentStudioPage() {
       actions={
         <div className="flex gap-2">
           <button
-            onClick={() => setCreateOpen(true)}
+            onClick={() => {
+              const preferred =
+                activeBrand?.preferredChannels && activeBrand.preferredChannels.length > 0
+                  ? activeBrand.preferredChannels
+                  : ["LINKEDIN", "INSTAGRAM"];
+              setForm((prev) => ({ ...prev, platforms: [...preferred] }));
+              setCreateOpen(true);
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
           >
             <Plus className="h-4 w-4" />
@@ -1972,6 +1999,26 @@ export default function ContentStudioPage() {
         </div>
       )}
 
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ""}
+        description={confirmState?.description || ""}
+        confirmLabel={confirmState?.confirmLabel || "Confirm"}
+        busy={confirmBusy}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmState(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmState) return;
+          setConfirmBusy(true);
+          try {
+            await confirmState.action();
+          } finally {
+            setConfirmBusy(false);
+            setConfirmState(null);
+          }
+        }}
+      />
     </AppShell>
   );
 }

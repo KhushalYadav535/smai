@@ -20,6 +20,7 @@ import {
   Users,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { apiRequest } from "@/lib/api";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -67,7 +68,7 @@ interface ResearchPermission {
 }
 
 export default function BrandsPage() {
-  const { user: currentUser, tenant, businesses, activeBusiness, activeBrand, selectBrand, refreshWorkspace, updateTenantInfo, patchBusinessLocal, patchBrandLocal, addBusinessLocal } = useWorkspace();
+  const { user: currentUser, tenant, businesses, activeBusiness, activeBrand, selectBrand, refreshWorkspace, updateTenantInfo, patchBusinessLocal, patchBrandLocal, addBusinessLocal, addBrandLocal } = useWorkspace();
   const [tab, setTab] = useState<"brain" | "knowledge" | "permissions" | "org" | "team">("brain");
   const [facts, setFacts] = useState<BrainFact[]>([]);
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
@@ -166,47 +167,67 @@ export default function BrandsPage() {
   const [erasingBrandData, setErasingBrandData] = useState(false);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
+  const [loadingMembers, setLoadingMembers] = useState(false);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    action: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const permQueueRef = useRef<Record<string, Promise<void>>>({});
   const permSeqRef = useRef<Record<string, number>>({});
   const brandLoadSeqRef = useRef(0);
+  const adminLoadSeqRef = useRef(0);
   const tabRef = useRef(tab);
   tabRef.current = tab;
 
   const loadAdminData = useCallback(async () => {
     const brandId = activeBrand?.id;
     if (!brandId || !["OWNER", "ADMIN"].includes(currentUser?.role || "")) return;
-    const [membersRes, rolesRes, retRes, bmRes] = await Promise.allSettled([
-      apiRequest<{ members: any[] }>("/team/members"),
-      apiRequest<{ roles: any[] }>("/team/roles"),
-      apiRequest<{
-        retentionDays: number;
-        expiredArchivedConversations: number;
-        communicationCadence?: "CONSERVATIVE" | "BALANCED" | "PROACTIVE";
-      }>("/tenant/retention"),
-      apiRequest<{ members: any[] }>(`/brands/${brandId}/members`),
-    ]);
-    if (membersRes.status === "fulfilled") {
-      setTeamMembers(membersRes.value.members || []);
-    }
-    if (rolesRes.status === "fulfilled") {
-      setRoles(rolesRes.value.roles || []);
-    }
-    if (retRes.status === "fulfilled") {
-      const r = retRes.value;
-      setRetentionInfo(r);
-      if (r.communicationCadence) {
-        setCadenceInput(r.communicationCadence);
+    const seq = ++adminLoadSeqRef.current;
+    setLoadingMembers(true);
+    try {
+      const [membersRes, rolesRes, retRes, bmRes] = await Promise.allSettled([
+        apiRequest<{ members: any[] }>("/team/members"),
+        apiRequest<{ roles: any[] }>("/team/roles"),
+        apiRequest<{
+          retentionDays: number;
+          expiredArchivedConversations: number;
+          communicationCadence?: "CONSERVATIVE" | "BALANCED" | "PROACTIVE";
+        }>("/tenant/retention"),
+        apiRequest<{ members: any[] }>(`/brands/${brandId}/members`),
+      ]);
+      if (seq !== adminLoadSeqRef.current) return;
+      if (membersRes.status === "fulfilled") {
+        setTeamMembers(membersRes.value.members || []);
       }
-      if (typeof r.retentionDays === "number") {
-        setRetentionDaysInput(String(r.retentionDays));
+      if (rolesRes.status === "fulfilled") {
+        setRoles(rolesRes.value.roles || []);
       }
-      updateTenantInfo({
-        ...(r.communicationCadence ? { communicationCadence: r.communicationCadence } : {}),
-        ...(typeof r.retentionDays === "number" ? { retentionDays: r.retentionDays } : {}),
-      });
-    }
-    if (bmRes.status === "fulfilled") {
-      setBrandMembers(bmRes.value.members || []);
+      if (retRes.status === "fulfilled") {
+        const r = retRes.value;
+        setRetentionInfo(r);
+        if (r.communicationCadence && !savingPolicyRef.current) {
+          setCadenceInput(r.communicationCadence);
+        }
+        if (typeof r.retentionDays === "number" && !savingPolicyRef.current) {
+          setRetentionDaysInput(String(r.retentionDays));
+        }
+        if (!savingPolicyRef.current) {
+          updateTenantInfo({
+            ...(r.communicationCadence ? { communicationCadence: r.communicationCadence } : {}),
+            ...(typeof r.retentionDays === "number" ? { retentionDays: r.retentionDays } : {}),
+          });
+        }
+      }
+      if (bmRes.status === "fulfilled") {
+        setBrandMembers(bmRes.value.members || []);
+      } else {
+        setBrandMembers([]);
+      }
+    } finally {
+      if (seq === adminLoadSeqRef.current) setLoadingMembers(false);
     }
   }, [activeBrand?.id, currentUser?.role, updateTenantInfo]);
 
@@ -262,8 +283,12 @@ export default function BrandsPage() {
     setResearchJobs([]);
     setSocialAccounts([]);
     setReadiness(null);
+    setBrandMembers([]);
     const isAdminTab = tabRef.current === "org" || tabRef.current === "team";
     loadBrandWorkspace(isAdminTab && !loading);
+    if (isAdminTab) {
+      loadAdminData();
+    }
   }, [activeBrand?.id]);
 
   useEffect(() => {
@@ -806,25 +831,27 @@ export default function BrandsPage() {
     executeToggleBrandAccess(userId, hasAccess);
   }
 
-  async function removeTeamMember(membershipId: string, email: string) {
+  function removeTeamMember(membershipId: string, email: string) {
     if (isDeleting(membershipId)) return;
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(`Remove team member ${email || "account"} from this workspace?`)
-    ) {
-      return;
-    }
-    markDeleting(membershipId, true);
-    setError("");
-    try {
-      await apiRequest(`/team/members/${membershipId}`, { method: "DELETE" });
-      setBanner(`Removed team member ${email || "account"} from workspace.`);
-      await loadAdminData();
-    } catch (err: any) {
-      setError(err?.message || "Failed to remove team member.");
-    } finally {
-      markDeleting(membershipId, false);
-    }
+    setConfirmState({
+      title: "Remove Team Member",
+      description: `Remove team member ${email || "account"} from this workspace?`,
+      confirmLabel: "Remove Member",
+      action: async () => {
+        if (isDeleting(membershipId)) return;
+        markDeleting(membershipId, true);
+        setError("");
+        try {
+          await apiRequest(`/team/members/${membershipId}`, { method: "DELETE" });
+          setBanner(`Removed team member ${email || "account"} from workspace.`);
+          await loadAdminData();
+        } catch (err: any) {
+          setError(err?.message || "Failed to remove team member.");
+        } finally {
+          markDeleting(membershipId, false);
+        }
+      },
+    });
   }
 
   async function saveGovernancePreferences(e: React.FormEvent) {
@@ -882,30 +909,30 @@ export default function BrandsPage() {
     }
   }
 
-  async function eraseActiveBrandFiles() {
+  function eraseActiveBrandFiles() {
     if (!activeBrand || erasingBrandData) return;
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(
-        `Permanently hard-erase all uploaded documents and creative files for "${activeBrand.name}"? This cannot be undone.`
-      )
-    ) {
-      return;
-    }
-    setErasingBrandData(true);
-    setError("");
-    try {
-      const res = await apiRequest<{ deletedDocuments: number; deletedAssets: number }>(
-        `/tenant/retention/erase-brand/${activeBrand.id}`,
-        { method: "DELETE" }
-      );
-      setBanner(`Permanently erased ${res.deletedDocuments} document(s) and ${res.deletedAssets} creative file(s) for ${activeBrand.name}.`);
-      await Promise.all([loadBrandWorkspace(true), loadAdminData()]);
-    } catch (err: any) {
-      setError(err?.message || "Brand data erasure failed.");
-    } finally {
-      setErasingBrandData(false);
-    }
+    const targetBrand = activeBrand;
+    setConfirmState({
+      title: "Hard-Erase Brand Data & Files",
+      description: `Permanently hard-erase all uploaded documents and creative files for "${targetBrand.name}"? This cannot be undone.`,
+      confirmLabel: "Hard-Erase Files",
+      action: async () => {
+        setErasingBrandData(true);
+        setError("");
+        try {
+          const res = await apiRequest<{ deletedDocuments: number; deletedAssets: number }>(
+            `/tenant/retention/erase-brand/${targetBrand.id}`,
+            { method: "DELETE" }
+          );
+          setBanner(`Permanently erased ${res.deletedDocuments} document(s) and ${res.deletedAssets} creative file(s) for ${targetBrand.name}.`);
+          await Promise.all([loadBrandWorkspace(true), loadAdminData()]);
+        } catch (err: any) {
+          setError(err?.message || "Brand data erasure failed.");
+        } finally {
+          setErasingBrandData(false);
+        }
+      },
+    });
   }
 
   async function createBusiness(e: React.FormEvent) {
@@ -942,15 +969,18 @@ export default function BrandsPage() {
     setError("");
     setBanner("");
     try {
-      const res = await apiRequest<{ brand: { id: string; businessId: string } }>(
+      const res = await apiRequest<{ brand: any }>(
         `/businesses/${targetBusinessId}/brands`,
         { method: "POST", body: brandForm }
       );
       setNewBrandOpen(false);
       setBrandForm({ name: "", description: "", toneOfVoice: "", positioning: "", shareBusinessFacts: true });
+      if (res?.brand?.id) {
+        addBrandLocal(res.brand);
+        selectBrand(res.brand.businessId, res.brand.id);
+      }
       setBanner("New isolated brand created and activated.");
-      await refreshWorkspace();
-      selectBrand(res.brand.businessId, res.brand.id);
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to create brand.");
     } finally {
@@ -1007,54 +1037,58 @@ export default function BrandsPage() {
     }
   }
 
-  async function deleteBrand(brand: { id: string; name: string }) {
+  function deleteBrand(brand: { id: string; name: string }) {
     if (isDeleting(brand.id)) return;
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(`Delete brand "${brand.name}" and its isolated workspace data? This cannot be undone.`)
-    ) {
-      return;
-    }
-    markDeleting(brand.id, true);
-    setError("");
-    try {
-      const wasActiveBrand = brand.id === activeBrand?.id;
-      await apiRequest(`/brands/${brand.id}`, { method: "DELETE" });
-      setBanner(`Deleted brand "${brand.name}".`);
-      await refreshWorkspace();
-      if (!wasActiveBrand) {
-        loadBrandWorkspace(true);
-      }
-    } catch (err: any) {
-      setError(err?.message || "Failed to delete brand.");
-    } finally {
-      markDeleting(brand.id, false);
-    }
+    setConfirmState({
+      title: "Delete Brand",
+      description: `Delete brand "${brand.name}" and its isolated workspace data? This cannot be undone.`,
+      confirmLabel: "Delete Brand",
+      action: async () => {
+        if (isDeleting(brand.id)) return;
+        markDeleting(brand.id, true);
+        setError("");
+        try {
+          const wasActiveBrand = brand.id === activeBrand?.id;
+          await apiRequest(`/brands/${brand.id}`, { method: "DELETE" });
+          setBanner(`Deleted brand "${brand.name}".`);
+          await refreshWorkspace();
+          if (!wasActiveBrand) {
+            loadBrandWorkspace(true);
+          }
+        } catch (err: any) {
+          setError(err?.message || "Failed to delete brand.");
+        } finally {
+          markDeleting(brand.id, false);
+        }
+      },
+    });
   }
 
-  async function deleteBusiness(biz: { id: string; name: string; brands?: any[] }) {
+  function deleteBusiness(biz: { id: string; name: string; brands?: any[] }) {
     if (isDeleting(biz.id)) return;
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(`Delete business "${biz.name}" and all nested brands? This cannot be undone.`)
-    ) {
-      return;
-    }
-    markDeleting(biz.id, true);
-    setError("");
-    try {
-      const includesActiveBrand = (biz.brands || []).some((b) => b.id === activeBrand?.id);
-      await apiRequest(`/businesses/${biz.id}`, { method: "DELETE" });
-      setBanner(`Deleted business "${biz.name}".`);
-      await refreshWorkspace();
-      if (!includesActiveBrand) {
-        loadBrandWorkspace(true);
-      }
-    } catch (err: any) {
-      setError(err?.message || "Failed to delete business.");
-    } finally {
-      markDeleting(biz.id, false);
-    }
+    setConfirmState({
+      title: "Delete Business",
+      description: `Delete business "${biz.name}" and all nested brands? This cannot be undone.`,
+      confirmLabel: "Delete Business",
+      action: async () => {
+        if (isDeleting(biz.id)) return;
+        markDeleting(biz.id, true);
+        setError("");
+        try {
+          const includesActiveBrand = (biz.brands || []).some((b) => b.id === activeBrand?.id);
+          await apiRequest(`/businesses/${biz.id}`, { method: "DELETE" });
+          setBanner(`Deleted business "${biz.name}".`);
+          await refreshWorkspace();
+          if (!includesActiveBrand) {
+            loadBrandWorkspace(true);
+          }
+        } catch (err: any) {
+          setError(err?.message || "Failed to delete business.");
+        } finally {
+          markDeleting(biz.id, false);
+        }
+      },
+    });
   }
 
   return (
@@ -1881,6 +1915,11 @@ export default function BrandsPage() {
                   When non-admin members are explicitly assigned to {activeBrand?.name}, only assigned Operators, Approvers, and Viewers can access it. Workspace Owners &amp; Admins always retain full access.
                 </p>
                 <div className="space-y-2">
+                  {loadingMembers && teamMembers.length === 0 && (
+                    <div className="p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-500 flex items-center gap-2">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" /> Loading workspace members...
+                    </div>
+                  )}
                   {teamMembers.map((m) => {
                     const hasBrandAccess = brandMembers.some((bm) => bm.userId === m.userId);
                     const isWorkspaceAdmin = ["OWNER", "ADMIN"].includes(m.role);
@@ -2324,6 +2363,26 @@ export default function BrandsPage() {
         </div>
       )}
 
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ""}
+        description={confirmState?.description || ""}
+        confirmLabel={confirmState?.confirmLabel || "Confirm"}
+        busy={confirmBusy}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmState(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmState) return;
+          setConfirmBusy(true);
+          try {
+            await confirmState.action();
+          } finally {
+            setConfirmBusy(false);
+            setConfirmState(null);
+          }
+        }}
+      />
     </AppShell>
   );
 }
