@@ -311,8 +311,19 @@ export default function ResponsesPage() {
                   <strong>Topic:</strong> {item.topic || "General"}
                 </span>
                 {item.draftConfidence && (
-                  <span>
-                    <strong>Draft Confidence:</strong> {item.draftConfidence}
+                  <span className="inline-flex items-center gap-1">
+                    <strong>Draft Confidence:</strong>
+                    <span
+                      className={`px-1.5 py-0.5 rounded font-semibold text-[11px] ${
+                        item.draftConfidence === "HIGH"
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : item.draftConfidence === "LOW"
+                          ? "bg-rose-50 text-rose-700 border border-rose-200"
+                          : "bg-amber-50 text-amber-800 border border-amber-200"
+                      }`}
+                    >
+                      {item.draftConfidence}
+                    </span>
                   </span>
                 )}
               </div>
@@ -379,10 +390,16 @@ export default function ResponsesPage() {
                       <p className="text-sm text-slate-800 whitespace-pre-wrap">
                         {item.draftReply}
                       </p>
-                      {item.uncertaintyNotes && (
+                      {item.uncertaintyNotes ? (
                         <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
                           <strong>Uncertainty / Review Note:</strong> {item.uncertaintyNotes}
                         </div>
+                      ) : (
+                        item.draftConfidence === "HIGH" && (
+                          <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                            <strong>Grounded:</strong> Fully backed by confirmed Brand Brain details — no uncertainty noted.
+                          </div>
+                        )
                       )}
                       <div className="flex flex-wrap gap-2 pt-1">
                         <button

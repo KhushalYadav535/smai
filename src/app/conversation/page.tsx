@@ -1081,7 +1081,7 @@ export default function ConversationPage() {
                     : "text-slate-700 hover:bg-slate-100/80"
                 }`}
               >
-                {renamingConvId === conv.id ? (
+                {!isViewer && renamingConvId === conv.id ? (
                   <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                     <input
                       autoFocus
@@ -1122,42 +1122,44 @@ export default function ConversationPage() {
                       <MessageSquareText className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                       <span className="text-xs truncate">{conv.title}</span>
                     </div>
-                    <div
-                      className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <button
-                        onClick={() => startRenameConversation(conv)}
-                        title="Rename"
-                        className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    {!isViewer && (
+                      <div
+                        className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        <Edit3 className="h-3 w-3" />
-                      </button>
-                      {threadViewStatus === "ARCHIVED" ? (
                         <button
-                          onClick={() => restoreConversation(conv.id)}
-                          title="Restore"
-                          className="p-0.5 text-emerald-600 hover:text-emerald-700 cursor-pointer"
+                          onClick={() => startRenameConversation(conv)}
+                          title="Rename"
+                          className="p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
                         >
-                          <RotateCcw className="h-3 w-3" />
+                          <Edit3 className="h-3 w-3" />
                         </button>
-                      ) : (
+                        {threadViewStatus === "ARCHIVED" ? (
+                          <button
+                            onClick={() => restoreConversation(conv.id)}
+                            title="Restore"
+                            className="p-0.5 text-emerald-600 hover:text-emerald-700 cursor-pointer"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => archiveConversation(conv.id)}
+                            title="Archive"
+                            className="p-0.5 text-slate-400 hover:text-amber-700 cursor-pointer"
+                          >
+                            <Archive className="h-3 w-3" />
+                          </button>
+                        )}
                         <button
-                          onClick={() => archiveConversation(conv.id)}
-                          title="Archive"
-                          className="p-0.5 text-slate-400 hover:text-amber-700 cursor-pointer"
+                          onClick={() => deleteConversation(conv.id)}
+                          title="Delete"
+                          className="p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer"
                         >
-                          <Archive className="h-3 w-3" />
+                          <Trash2 className="h-3 w-3" />
                         </button>
-                      )}
-                      <button
-                        onClick={() => deleteConversation(conv.id)}
-                        title="Delete"
-                        className="p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

@@ -442,8 +442,22 @@ export default function ContentStudioPage() {
   }, [activeBrand?.id, loadContent]);
 
   const activeItem = items.find((i) => i.id === selectedId) || null;
+  // Z120: Auto-sync selectedVer whenever an item is first shown or its latest currentVersion advances,
+  // while still letting operators click older version pills manually.
+  const lastSeenVersionByItemRef = useRef<Record<string, number>>({});
+  useEffect(() => {
+    if (!activeItem) return;
+    const prevSeen = lastSeenVersionByItemRef.current[activeItem.id];
+    if (prevSeen === undefined || activeItem.currentVersion > prevSeen) {
+      lastSeenVersionByItemRef.current[activeItem.id] = activeItem.currentVersion;
+      setSelectedVer(activeItem.currentVersion);
+    }
+  }, [activeItem?.id, activeItem?.currentVersion]);
   const activeVersion =
-    activeItem?.versions.find((v) => v.version === selectedVer) || activeItem?.versions[0] || null;
+    activeItem?.versions.find((v) => v.version === selectedVer) ||
+    activeItem?.versions.find((v) => v.version === activeItem.currentVersion) ||
+    activeItem?.versions[0] ||
+    null;
   const latestApprovedVersion =
     activeItem?.versions.find((v) => ["APPROVED", "READY"].includes(v.status)) || null;
   const exportableVersionNum =
@@ -1430,6 +1444,15 @@ export default function ContentStudioPage() {
                         v{v.version}
                       </button>
                     ))}
+                    {activeVersion.version !== activeItem.currentVersion && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedVer(activeItem.currentVersion)}
+                        className="text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 cursor-pointer"
+                      >
+                        Viewing v{activeVersion.version} · jump to latest v{activeItem.currentVersion}
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -2028,6 +2051,11 @@ export default function ContentStudioPage() {
               <p className="text-xs text-slate-500 shrink-0">
                 MVP Assist Mode: Prepared and approved for manual publishing — not automatically posted.
               </p>
+              {exportPreview.sourceVersionNote && (
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800 font-medium shrink-0">
+                  {exportPreview.sourceVersionNote}
+                </div>
+              )}
               <pre className="flex-1 min-h-0 overflow-auto p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800">
                 {JSON.stringify(exportPreview, null, 2)}
               </pre>

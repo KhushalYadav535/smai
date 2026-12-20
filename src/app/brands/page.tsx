@@ -998,8 +998,12 @@ export default function BrandsPage() {
         try {
           const res = await apiRequest<{ deletedDocuments: number; deletedAssets: number }>(
             `/tenant/retention/erase-brand/${targetBrand.id}`,
-            { method: "DELETE" }
+            { method: "DELETE", timeoutMs: 30000 }
           );
+          if (activeBrand?.id === targetBrand.id) {
+            setDocuments([]);
+            setFacts([]);
+          }
           setBanner(`Permanently erased ${res.deletedDocuments} document(s) and ${res.deletedAssets} creative file(s) for ${targetBrand.name}.`);
           loadBrandWorkspace(true).catch(() => {});
           loadAdminData().catch(() => {});

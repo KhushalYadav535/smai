@@ -607,7 +607,14 @@ export default function AutomationPage() {
                           setQueueFeedback(null);
                           const r = await apiRequest<any>("/publish-queue/process-now", { method: "POST" });
                           const s = r.summary || {};
-                          const msg = `Processed queue: ${s.published ?? 0} published, ${s.held ?? 0} held, ${s.failed ?? 0} failed, ${s.skipped ?? 0} skipped.`;
+                          const totalHeldNow = jobs.filter((j) => j.status === "HELD").length;
+                          const heldSuffix =
+                            totalHeldNow > 0 && (s.held ?? 0) === 0
+                              ? ` (${totalHeldNow} pre-existing HELD job(s) remain paused)`
+                              : totalHeldNow > (s.held ?? 0)
+                              ? ` (${totalHeldNow} total HELD in queue)`
+                              : "";
+                          const msg = `Checked ${s.checked ?? 0} due job(s): ${s.published ?? 0} published, ${s.held ?? 0} newly held, ${s.retried ?? 0} retried, ${s.failed ?? 0} failed, ${s.skippedRateLimit ?? 0} rate-limited.${heldSuffix}`;
                           setQueueFeedback({ kind: "ok", text: msg });
                           return msg;
                         })

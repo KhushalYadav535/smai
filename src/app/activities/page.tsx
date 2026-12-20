@@ -560,7 +560,8 @@ export default function ActivitiesPage() {
       });
       const rec = res?.reconciliation?.recoveredCount ?? 0;
       setBanner(`Scheduled checks and reconciliation finished (${rec} missing stage(s) recovered).`);
-      await loadAll(false, true);
+      // Z119: Re-enable Run Scheduled Checks button immediately once POST completes; refresh in background.
+      loadAll(false, true).catch(() => {});
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Could not run scheduled checks.");
@@ -861,7 +862,7 @@ export default function ActivitiesPage() {
                         Resume Chain
                       </button>
                     )}
-                    {["CREATED", "READY", "RUNNING", "WAITING_FOR_USER"].includes(act.status) && (
+                    {!isViewer && ["CREATED", "READY", "RUNNING", "WAITING_FOR_USER"].includes(act.status) && (
                       <button
                         onClick={() => cancelWorkflow(act.id)}
                         className="px-2.5 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold cursor-pointer"
@@ -1366,7 +1367,9 @@ export default function ActivitiesPage() {
                   }`}
                 >
                   Active Brand Only
-                  {auditMeta?.activeBrandCount !== null && auditMeta?.activeBrandCount !== undefined
+                  {auditLoading
+                    ? " (…)"
+                    : auditMeta?.activeBrandCount !== null && auditMeta?.activeBrandCount !== undefined
                     ? ` (${auditMeta.activeBrandCount})`
                     : ""}
                 </button>
@@ -1386,7 +1389,9 @@ export default function ActivitiesPage() {
                   }`}
                 >
                   All Businesses & Brands
-                  {auditMeta?.workspaceCount !== null && auditMeta?.workspaceCount !== undefined
+                  {auditLoading
+                    ? " (…)"
+                    : auditMeta?.workspaceCount !== null && auditMeta?.workspaceCount !== undefined
                     ? ` (${auditMeta.workspaceCount})`
                     : ""}
                 </button>
