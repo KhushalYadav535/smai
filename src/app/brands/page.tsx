@@ -168,6 +168,13 @@ export default function BrandsPage() {
   const [replacingDocId, setReplacingDocId] = useState<string | null>(null);
   const [confirmingPending, setConfirmingPending] = useState(false);
   const [erasingBrandData, setErasingBrandData] = useState(false);
+  const [purgingArchives, setPurgingArchives] = useState(false);
+  const [purgeResult, setPurgeResult] = useState<{
+    purgedArchivedConversations: number;
+    erasedDocuments: number;
+    erasedAssets: number;
+    error?: string;
+  } | null>(null);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
   const [loadingMembers, setLoadingMembers] = useState(false);
@@ -946,12 +953,33 @@ export default function BrandsPage() {
   }
 
   async function purgeExpiredArchives() {
+    if (purgingArchives) return;
+    setPurgingArchives(true);
+    setError("");
+    setBanner("");
     try {
       const res = await apiRequest<{ purgedArchivedConversations: number; erasedDocuments?: number; erasedAssets?: number }>("/tenant/retention/purge", { method: "POST" });
-      setBanner(`Purged ${res.purgedArchivedConversations} conversation(s), ${res.erasedDocuments || 0} doc(s), and ${res.erasedAssets || 0} asset(s).`);
-      await loadAdminData();
+      const summary = {
+        purgedArchivedConversations: res.purgedArchivedConversations ?? 0,
+        erasedDocuments: res.erasedDocuments ?? 0,
+        erasedAssets: res.erasedAssets ?? 0,
+      };
+      setPurgeResult(summary);
+      setBanner(
+        `Purge complete: ${summary.purgedArchivedConversations} conversation(s), ${summary.erasedDocuments} doc(s), and ${summary.erasedAssets} asset(s) purged.`
+      );
+      loadAdminData().catch(() => {});
     } catch (err: any) {
-      setError(err?.message || "Purge failed.");
+      const msg = err?.message || "Purge failed.";
+      setPurgeResult({
+        purgedArchivedConversations: 0,
+        erasedDocuments: 0,
+        erasedAssets: 0,
+        error: msg,
+      });
+      setError(msg);
+    } finally {
+      setPurgingArchives(false);
     }
   }
 
@@ -2010,10 +2038,12 @@ export default function BrandsPage() {
                       {retentionInfo && (
                         <button
                           type="button"
+                          disabled={purgingArchives}
                           onClick={purgeExpiredArchives}
-                          className="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
                         >
-                          Purge Expired ({retentionInfo.expiredArchivedConversations})
+                          {purgingArchives && <Loader2 className="h-3 w-3 animate-spin" />}
+                          {purgingArchives ? "Purging..." : `Purge Expired (${retentionInfo.expiredArchivedConversations})`}
                         </button>
                       )}
                       {activeBrand && (
@@ -2028,6 +2058,29 @@ export default function BrandsPage() {
                       )}
                     </div>
                   </div>
+                  {purgeResult && (
+                    <div
+                      role="status"
+                      className={`p-2.5 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                        purgeResult.error
+                          ? "bg-rose-50 border-rose-200 text-rose-700"
+                          : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                      }`}
+                    >
+                      <span>
+                        {purgeResult.error
+                          ? `Purge failed: ${purgeResult.error}`
+                          : `Purge complete — ${purgeResult.purgedArchivedConversations} archived conversation(s), ${purgeResult.erasedDocuments} document(s), and ${purgeResult.erasedAssets} creative asset(s) purged.`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPurgeResult(null)}
+                        className="text-[11px] font-semibold underline shrink-0 cursor-pointer"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  )}
                 </form>
               </div>
 
@@ -2494,6 +2547,45 @@ export default function BrandsPage() {
                 className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
               >
                 Confirm Assign & Restrict
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {purgeResult && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Purge Expired Result"
+          className="fixed inset-0 z-[70] bg-slate-900/40 flex items-center justify-center p-4"
+          onClick={() => setPurgeResult(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full p-5 shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-bold text-slate-900">
+              {purgeResult.error ? "Purge Expired Failed" : "Purge Expired Complete"}
+            </h3>
+            {purgeResult.error ? (
+              <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">
+                {purgeResult.error}
+              </p>
+            ) : (
+              <ul className="text-xs text-slate-700 space-y-1.5 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                <li>Archived conversations purged: <strong>{purgeResult.purgedArchivedConversations}</strong></li>
+                <li>Expired documents purged: <strong>{purgeResult.erasedDocuments}</strong></li>
+                <li>Expired creative assets purged: <strong>{purgeResult.erasedAssets}</strong></li>
+              </ul>
+            )}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setPurgeResult(null)}
+                className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+              >
+                OK
               </button>
             </div>
           </div>

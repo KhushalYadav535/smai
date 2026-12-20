@@ -386,6 +386,7 @@ export function NotificationsPopover() {
   }, [notifOpen, user?.id, notifScope, activeBrand?.id, setUnreadNotificationsCount]);
 
   // Z80: If unread count changes while popover is open (e.g. autonomy promotion/demotion), re-fetch cleanly once
+  const isViewer = user?.role === "VIEWER";
   const lastFetchedUnreadRef = useRef<number>(-1);
   useEffect(() => {
     if (!notifOpen || !user?.id) {
@@ -403,14 +404,26 @@ export function NotificationsPopover() {
       notifScope === "all" || !activeBrand?.id
         ? "?scope=all"
         : `?brandId=${encodeURIComponent(activeBrand.id)}`;
-    apiRequest<{ notifications: NotificationItem[] }>(`/notifications${qs}`)
+    apiRequest<{ notifications: NotificationItem[]; unreadCount?: number }>(`/notifications${qs}`)
       .then((res) => {
-        if (Array.isArray(res.notifications)) setNotifications(res.notifications);
+        if (Array.isArray(res.notifications)) {
+          setNotifications(res.notifications);
+          const serverUnread =
+            typeof res.unreadCount === "number"
+              ? res.unreadCount
+              : res.notifications.filter((n) => !n.isRead).length;
+          if (notifScope === "all") {
+            setUnreadNotificationsCount(serverUnread, null);
+          } else if (activeBrand?.id) {
+            setUnreadNotificationsCount(serverUnread, activeBrand.id);
+          }
+        }
       })
       .catch(() => {});
-  }, [notifOpen, user?.id, notifScope, activeBrand?.id, counts.unreadNotifications, counts.unreadNotificationsAll]);
+  }, [notifOpen, user?.id, notifScope, activeBrand?.id, counts.unreadNotifications, counts.unreadNotificationsAll, setUnreadNotificationsCount]);
 
   async function markNotificationRead(id: string) {
+    if (isViewer) return;
     let unreadDelta = 0;
     setNotifications((prev) => {
       const target = prev.find((n) => n.id === id);
@@ -432,7 +445,7 @@ export function NotificationsPopover() {
   }
 
   async function markAllRead() {
-    if (markingRead) return;
+    if (markingRead || isViewer) return;
     setMarkingRead(true);
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
     setUnreadNotificationsCount(0, notifScope === "all" ? null : activeBrand?.id);
@@ -474,38 +487,47 @@ export function NotificationsPopover() {
               <span className="text-xs font-semibold text-slate-700">
                 {notifScope === "all" ? "All Brands Notifications" : `${activeBrand?.name || "Brand"} Notifications`}
               </span>
-              <button
-                type="button"
-                onClick={markAllRead}
-                disabled={markingRead}
-                className="text-[11px] font-medium text-indigo-600 hover:text-indigo-700 disabled:opacity-50 cursor-pointer"
-              >
-                {markingRead ? "Marking..." : "Mark all read"}
-              </button>
+              {!isViewer && (
+                <button
+                  type="button"
+                  onClick={markAllRead}
+                  disabled={markingRead}
+                  className="text-[11px] font-medium text-indigo-600 hover:text-indigo-700 disabled:opacity-50 cursor-pointer"
+                >
+                  {markingRead ? "Marking..." : "Mark all read"}
+                </button>
+              )}
             </div>
-            <div className="flex items-center gap-1 text-[11px]">
-              <button
-                type="button"
-                onClick={() => setNotifScope("brand")}
-                className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
-                  notifScope === "brand"
-                    ? "bg-indigo-600 text-white"
-                    : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                This brand
-              </button>
-              <button
-                type="button"
-                onClick={() => setNotifScope("all")}
-                className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
-                  notifScope === "all"
-                    ? "bg-indigo-600 text-white"
-                    : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                All brands ({counts.unreadNotificationsAll})
-              </button>
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setNotifScope("brand")}
+                  className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
+                    notifScope === "brand"
+                      ? "bg-indigo-600 text-white"
+                      : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  This brand
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNotifScope("all")}
+                  className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
+                    notifScope === "all"
+                      ? "bg-indigo-600 text-white"
+                      : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  All brands ({notifScope === "all" && !notifLoading ? notifications.length : counts.unreadNotificationsAll})
+                </button>
+              </div>
+              {!notifLoading && (
+                <span className="text-[10px] text-slate-500 font-medium">
+                  {notifications.length} shown · {notifications.filter((n) => !n.isRead).length} unread
+                </span>
+              )}
             </div>
           </div>
           <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">

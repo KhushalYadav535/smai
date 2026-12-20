@@ -66,6 +66,7 @@ export default function AutomationPage() {
   const [loadedBrandId, setLoadedBrandId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
+  const [queueFeedback, setQueueFeedback] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
 
   const [tenantState, setTenantState] = useState<any>(null);
   const [brandPolicy, setBrandPolicy] = useState<any>(null);
@@ -603,9 +604,12 @@ export default function AutomationPage() {
                       disabled={busyAction === "process-queue"}
                       onClick={() =>
                         runAction("process-queue", async () => {
+                          setQueueFeedback(null);
                           const r = await apiRequest<any>("/publish-queue/process-now", { method: "POST" });
                           const s = r.summary || {};
-                          return `Processed queue: ${s.published ?? 0} published, ${s.held ?? 0} held, ${s.failed ?? 0} failed, ${s.skipped ?? 0} skipped.`;
+                          const msg = `Processed queue: ${s.published ?? 0} published, ${s.held ?? 0} held, ${s.failed ?? 0} failed, ${s.skipped ?? 0} skipped.`;
+                          setQueueFeedback({ kind: "ok", text: msg });
+                          return msg;
                         })
                       }
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
@@ -615,6 +619,21 @@ export default function AutomationPage() {
                     </button>
                   )}
                 </div>
+
+                {queueFeedback && (
+                  <div
+                    role="status"
+                    className={`p-3 rounded-lg border text-xs font-medium ${
+                      queueFeedback.kind === "ok"
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                        : queueFeedback.kind === "warn"
+                        ? "bg-amber-50 border-amber-200 text-amber-800"
+                        : "bg-rose-50 border-rose-200 text-rose-800"
+                    }`}
+                  >
+                    {queueFeedback.text}
+                  </div>
+                )}
 
                 {jobs.length === 0 ? (
                   <div className="p-8 rounded-lg border border-dashed border-slate-300 text-center text-xs text-slate-500">
@@ -668,30 +687,44 @@ export default function AutomationPage() {
                               {canOperate && ["FAILED", "HELD"].includes(job.status) && (
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    runAction(`retry-${job.id}`, async () => {
+                                  disabled={busyAction === `retry-${job.id}` || busyAction === `cancel-${job.id}`}
+                                  onClick={async () => {
+                                    // Z111: Give immediate visible feedback & row state change before secondary refresh.
+                                    setBusyAction(`retry-${job.id}`);
+                                    setQueueFeedback({ kind: "ok", text: `Retrying ${job.platform} publish job...` });
+                                    setBanner(null);
+                                    try {
                                       const res = await apiRequest<any>(`/publish-queue/${job.id}/retry`, { method: "POST" });
                                       if (res.job) {
                                         setJobs((prev) => prev.map((row) => (row.id === job.id ? res.job : row)));
                                       }
-                                      // Z87: Surface explicit amber warning banner when Retry cannot release a kill-switch HELD job
                                       if (res.heldByKillSwitch) {
-                                        return {
-                                          kind: "warn" as const,
-                                          text: res.message || `Still HELD — emergency kill switch is active for ${job.platform}.`,
-                                        };
+                                        const text = res.message || `Still HELD — emergency kill switch is active for ${job.platform}.`;
+                                        setQueueFeedback({ kind: "warn", text });
+                                        setBanner({ kind: "warn", text });
+                                      } else {
+                                        const text = res.message || `Re-queued ${job.platform} publish job.`;
+                                        setQueueFeedback({ kind: "ok", text });
+                                        setBanner({ kind: "ok", text });
                                       }
-                                      return res.message || `Re-queued ${job.platform} publish job.`;
-                                    })
-                                  }
-                                  className="px-2.5 py-1 rounded border border-indigo-200 text-indigo-700 hover:bg-indigo-50 font-semibold cursor-pointer"
+                                      loadAll().catch(() => {});
+                                    } catch (err: any) {
+                                      const text = err?.message || "Failed to retry publish job.";
+                                      setQueueFeedback({ kind: "err", text });
+                                      setBanner({ kind: "err", text });
+                                    } finally {
+                                      setBusyAction(null);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-indigo-200 text-indigo-700 hover:bg-indigo-50 font-semibold cursor-pointer disabled:opacity-50"
                                 >
-                                  Retry
+                                  {busyAction === `retry-${job.id}` ? "Retrying..." : "Retry"}
                                 </button>
                               )}
                               {canOperate && ["QUEUED", "HELD", "FAILED"].includes(job.status) && (
                                 <button
                                   type="button"
+                                  disabled={busyAction === `cancel-${job.id}` || busyAction === `retry-${job.id}`}
                                   onClick={() =>
                                     runAction(`cancel-${job.id}`, async () => {
                                       setJobs((prev) =>
@@ -702,12 +735,14 @@ export default function AutomationPage() {
                                         )
                                       );
                                       await apiRequest(`/publish-queue/${job.id}/cancel`, { method: "POST" });
-                                      return `Cancelled ${job.platform} publish job.`;
+                                      const text = `Cancelled ${job.platform} publish job.`;
+                                      setQueueFeedback({ kind: "ok", text });
+                                      return text;
                                     })
                                   }
-                                  className="px-2.5 py-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold cursor-pointer"
+                                  className="px-2.5 py-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold cursor-pointer disabled:opacity-50"
                                 >
-                                  Cancel
+                                  {busyAction === `cancel-${job.id}` ? "Cancelling..." : "Cancel"}
                                 </button>
                               )}
                             </td>

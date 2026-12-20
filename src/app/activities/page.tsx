@@ -115,6 +115,8 @@ function formatLocalTimestamp(value?: string | null): string {
 
 export default function ActivitiesPage() {
   const { activeBrand, user: currentUser, refreshWorkspace, adjustPendingApprovals, setBrandPendingApprovals } = useWorkspace();
+  const isViewer = currentUser?.role === "VIEWER";
+  const canDecideApprovals = ["OWNER", "ADMIN", "APPROVER"].includes(currentUser?.role || "");
   const loadedBrandRef = useRef<string | null>(null);
   const [tab, setTab] = useState<"activities" | "approvals" | "learning" | "audit">("activities");
   const [auditScope, setAuditScope] = useState<"brand" | "tenant">("brand");
@@ -142,6 +144,7 @@ export default function ActivitiesPage() {
   const [agents, setAgents] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
+  const auditSeqRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [decisionModal, setDecisionModal] = useState<{
@@ -186,8 +189,10 @@ export default function ActivitiesPage() {
   const loadAuditLogs = useCallback(async (targetScope = auditScope, targetLimit = auditLimit) => {
     const brandId = activeBrand?.id;
     if (!brandId) return;
+    const seq = ++auditSeqRef.current;
     setAuditLoading(true);
     setAuditLogs([]);
+    setAuditMeta(null);
     try {
       const auditUrl =
         targetScope === "tenant"
@@ -204,12 +209,13 @@ export default function ActivitiesPage() {
           workspaceCount: number | null;
         };
       }>(auditUrl);
+      if (seq !== auditSeqRef.current) return;
       setAuditLogs(auditRes.auditLogs || []);
       if (auditRes.meta) setAuditMeta(auditRes.meta);
     } catch {
-      // Retain existing logs if scoped audit fetch fails transiently
+      // Retain cleared/error state cleanly without painting stale scope snapshots
     } finally {
-      setAuditLoading(false);
+      if (seq === auditSeqRef.current) setAuditLoading(false);
     }
   }, [activeBrand?.id, auditScope, auditLimit]);
 
@@ -272,8 +278,11 @@ export default function ActivitiesPage() {
       }
       setProposals(propRes.proposals || []);
       setAgents(agentRes.agents || []);
-      setAuditLogs(auditRes.auditLogs || []);
-      if (auditRes.meta) setAuditMeta(auditRes.meta);
+      if (auditScopeRef.current === (auditRes.meta?.scope || auditScopeRef.current)) {
+        auditSeqRef.current += 1;
+        setAuditLogs(auditRes.auditLogs || []);
+        if (auditRes.meta) setAuditMeta(auditRes.meta);
+      }
       if (manual) {
         await refreshWorkspace().catch(() => {});
         setBanner(`Activities and approvals refreshed at ${new Date().toLocaleTimeString()}.`);
@@ -826,7 +835,7 @@ export default function ActivitiesPage() {
                         Resume in Conversation <ArrowUpRight className="h-3.5 w-3.5" />
                       </Link>
                     )}
-                    {["FAILED", "BLOCKED"].includes(act.status) && (
+                    {!isViewer && ["FAILED", "BLOCKED"].includes(act.status) && (
                       <button
                         onClick={() => retryWorkflow(act.id)}
                         disabled={retryingId === act.id}
@@ -836,7 +845,7 @@ export default function ActivitiesPage() {
                         Retry Failed Step
                       </button>
                     )}
-                    {["CREATED", "READY", "RUNNING"].includes(act.status) && !act.isPaused && (
+                    {!isViewer && ["CREATED", "READY", "RUNNING"].includes(act.status) && !act.isPaused && (
                       <button
                         onClick={() => pauseWorkflow(act.id)}
                         className="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 text-xs font-semibold cursor-pointer"
@@ -844,7 +853,7 @@ export default function ActivitiesPage() {
                         Pause Chain
                       </button>
                     )}
-                    {(act.isPaused || (act.status === "WAITING_FOR_USER" && act.waitingDecision?.reason !== "MISSING_CHANNELS")) && (
+                    {!isViewer && (act.isPaused || (act.status === "WAITING_FOR_USER" && act.waitingDecision?.reason !== "MISSING_CHANNELS")) && (
                       <button
                         onClick={() => resumeWorkflow(act.id)}
                         className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
@@ -970,7 +979,7 @@ export default function ActivitiesPage() {
         </div>
       ) : tab === "approvals" ? (
         <div className="space-y-3">
-          {pendingApprovalsCount > 0 && (
+          {canDecideApprovals && pendingApprovalsCount > 0 && (
             <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
                 <input
@@ -1050,7 +1059,7 @@ export default function ActivitiesPage() {
                 className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               >
                 <div className="flex items-start gap-3">
-                  {app.status === "PENDING" && (
+                  {canDecideApprovals && app.status === "PENDING" && (
                     <input
                       type="checkbox"
                       aria-label={`Select approval ${app.title}`}
@@ -1085,7 +1094,7 @@ export default function ActivitiesPage() {
                   </div>
                 </div>
 
-                {app.status === "PENDING" && (
+                {canDecideApprovals && app.status === "PENDING" && (
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       onClick={() => setDecisionModal({ approval: app, decision: "APPROVED" })}
@@ -1343,7 +1352,13 @@ export default function ActivitiesPage() {
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <button
                   type="button"
-                  onClick={() => setAuditScope("brand")}
+                  onClick={() => {
+                    if (auditScope === "brand") return;
+                    auditSeqRef.current += 1;
+                    setAuditLogs([]);
+                    setAuditMeta(null);
+                    setAuditScope("brand");
+                  }}
                   className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
                     auditScope === "brand"
                       ? "bg-indigo-600 text-white"
@@ -1357,7 +1372,13 @@ export default function ActivitiesPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAuditScope("tenant")}
+                  onClick={() => {
+                    if (auditScope === "tenant") return;
+                    auditSeqRef.current += 1;
+                    setAuditLogs([]);
+                    setAuditMeta(null);
+                    setAuditScope("tenant");
+                  }}
                   className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
                     auditScope === "tenant"
                       ? "bg-indigo-600 text-white"
@@ -1372,7 +1393,12 @@ export default function ActivitiesPage() {
                 <select
                   aria-label="Audit log limit"
                   value={auditLimit}
-                  onChange={(e) => setAuditLimit(Number(e.target.value))}
+                  onChange={(e) => {
+                    auditSeqRef.current += 1;
+                    setAuditLogs([]);
+                    setAuditMeta(null);
+                    setAuditLimit(Number(e.target.value));
+                  }}
                   className="px-2 py-1 rounded-md bg-white border border-slate-200 text-slate-700 font-medium cursor-pointer"
                 >
                   <option value={100}>Cap: 100</option>

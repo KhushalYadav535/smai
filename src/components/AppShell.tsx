@@ -256,6 +256,14 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-2.5">
+            {user.role === "VIEWER" && (
+              <span
+                className="inline-flex items-center px-2.5 py-1 rounded-full bg-slate-100 border border-slate-300 text-slate-700 text-[11px] font-semibold"
+                title="Read-only role: you can inspect workspace records but cannot make changes."
+              >
+                Read-only (Viewer)
+              </span>
+            )}
             <NotificationsPopover />
           </div>
         </header>
