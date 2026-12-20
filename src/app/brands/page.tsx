@@ -884,8 +884,8 @@ export default function BrandsPage() {
     });
   }
 
-  async function saveGovernancePreferences(e: React.FormEvent) {
-    e.preventDefault();
+  function openSavePolicyConfirm(e?: React.FormEvent | React.MouseEvent) {
+    if (e && "preventDefault" in e) e.preventDefault();
     if (savingPolicyRef.current) return;
     const nextCadence = cadenceInput;
     const nextRetention = Number(retentionDaysInput || 365);
@@ -1957,7 +1957,7 @@ export default function BrandsPage() {
                   </button>
                 </form>
 
-                <form onSubmit={saveGovernancePreferences} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+                <form onSubmit={openSavePolicyConfirm} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
                   <h3 className="text-sm font-bold text-slate-900">Cadence & Data Retention Governance</h3>
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <div>
@@ -1986,7 +1986,8 @@ export default function BrandsPage() {
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <button
-                      type="submit"
+                      type="button"
+                      onClick={(e) => openSavePolicyConfirm(e)}
                       disabled={savingPolicy}
                       className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                     >

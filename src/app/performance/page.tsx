@@ -98,6 +98,7 @@ export default function PerformancePage() {
   const [simulations, setSimulations] = useState<AdSimulation[]>([]);
   const [campaigns, setCampaigns] = useState<Array<{ id: string; name: string }>>([]);
   const [loading, setLoading] = useState(true);
+  const [loadedBrandId, setLoadedBrandId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [csvMode, setCsvMode] = useState(false);
   const [csvFilename, setCsvFilename] = useState("");
@@ -179,6 +180,7 @@ export default function PerformancePage() {
       setInsights(perfRes.insights || []);
       setSimulations(simRes.simulations || []);
       setCampaigns(campRes.campaigns || []);
+      setLoadedBrandId(activeBrand.id);
     } catch (err: any) {
       setError(err?.message || "Failed to load performance data.");
     } finally {
@@ -434,7 +436,9 @@ export default function PerformancePage() {
           }`}
         >
           <BarChart3 className="h-3.5 w-3.5" />
-          {loading ? "Performance Analytics" : `Performance Analytics (${metrics.length})`}
+          {loading || (activeBrand?.id && loadedBrandId !== activeBrand.id)
+            ? "Performance Analytics (…)"
+            : `Performance Analytics (${metrics.length})`}
         </button>
         <button
           onClick={() => {
@@ -449,7 +453,9 @@ export default function PerformancePage() {
           }`}
         >
           <Calculator className="h-3.5 w-3.5" />
-          {loading ? "Advertising Cost Simulation" : `Advertising Cost Simulation (${simulations.length})`}
+          {loading || (activeBrand?.id && loadedBrandId !== activeBrand.id)
+            ? "Advertising Cost Simulation (…)"
+            : `Advertising Cost Simulation (${simulations.length})`}
         </button>
       </div>
 

@@ -176,6 +176,7 @@ export default function ActivitiesPage() {
     const brandId = activeBrand?.id;
     if (!brandId) return;
     setAuditLoading(true);
+    setAuditLogs([]);
     try {
       const auditUrl =
         targetScope === "tenant"
@@ -1305,7 +1306,7 @@ export default function ActivitiesPage() {
                       : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
                   }`}
                 >
-                  Active Brand & Workspace
+                  Active Brand Only
                 </button>
                 <button
                   type="button"
