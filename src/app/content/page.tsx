@@ -364,6 +364,7 @@ export default function ContentStudioPage() {
     action: () => Promise<void>;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const confirmBusyRef = useRef(false);
   const autoSyncPrefRef = useRef<Record<string, boolean>>({});
 
   const [form, setForm] = useState({
@@ -698,13 +699,13 @@ export default function ContentStudioPage() {
         }
         setItems((prev) => prev.filter((i) => i.id !== contentId));
         try {
-          await apiRequest(`/content/${contentId}`, { method: "DELETE" });
+          await apiRequest(`/content/${contentId}`, { method: "DELETE", timeoutMs: 30000 });
           setBanner("Content item deleted.");
-          loadContent(true);
+          loadContent(true).catch(() => {});
           refreshWorkspace().catch(() => {});
         } catch (err: any) {
           setError(err?.message || "Failed to delete content item.");
-          loadContent(true);
+          loadContent(true).catch(() => {});
         } finally {
           markDeleting(contentId, false);
         }
@@ -725,12 +726,12 @@ export default function ContentStudioPage() {
         setError("");
         setContentPlans((prev) => prev.filter((p) => p.id !== planId));
         try {
-          await apiRequest(`/content-plans/${planId}`, { method: "DELETE" });
+          await apiRequest(`/content-plans/${planId}`, { method: "DELETE", timeoutMs: 30000 });
           setBanner("Content plan deleted.");
-          loadContent(true);
+          loadContent(true).catch(() => {});
         } catch (err: any) {
           setError(err?.message || "Failed to delete content plan.");
-          loadContent(true);
+          loadContent(true).catch(() => {});
         } finally {
           markDeleting(planId, false);
         }
@@ -815,12 +816,12 @@ export default function ContentStudioPage() {
         setError("");
         setAssets((prev) => prev.filter((a) => a.id !== assetId));
         try {
-          await apiRequest(`/assets/${assetId}`, { method: "DELETE" });
+          await apiRequest(`/assets/${assetId}`, { method: "DELETE", timeoutMs: 30000 });
           setBanner("Creative asset deleted.");
-          loadContent(true);
+          loadContent(true).catch(() => {});
         } catch (err: any) {
           setError(err?.message || "Failed to delete asset.");
-          loadContent(true);
+          loadContent(true).catch(() => {});
         } finally {
           markDeleting(assetId, false);
         }
@@ -2314,11 +2315,14 @@ export default function ContentStudioPage() {
           if (!confirmBusy) setConfirmState(null);
         }}
         onConfirm={async () => {
-          if (!confirmState) return;
+          const current = confirmState;
+          if (!current || confirmBusyRef.current) return;
+          confirmBusyRef.current = true;
           setConfirmBusy(true);
           try {
-            await confirmState.action();
+            await current.action();
           } finally {
+            confirmBusyRef.current = false;
             setConfirmBusy(false);
             setConfirmState(null);
           }

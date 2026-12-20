@@ -120,6 +120,17 @@ export default function ActivitiesPage() {
   const [auditScope, setAuditScope] = useState<"brand" | "tenant">("brand");
   const auditScopeRef = useRef<"brand" | "tenant">("brand");
   auditScopeRef.current = auditScope;
+  const [auditLimit, setAuditLimit] = useState<number>(200);
+  const auditLimitRef = useRef<number>(200);
+  auditLimitRef.current = auditLimit;
+  const [auditMeta, setAuditMeta] = useState<{
+    scope: string;
+    limit: number;
+    returnedCount: number;
+    totalInScope: number;
+    activeBrandCount: number | null;
+    workspaceCount: number | null;
+  } | null>(null);
   const [filter, setFilter] = useState("ALL");
   const [activities, setActivities] = useState<ActivityWorkflow[]>([]);
   const [standaloneEvents, setStandaloneEvents] = useState<Array<{ id: string; title: string; detail?: string; createdAt: string }>>([]);
@@ -172,7 +183,7 @@ export default function ActivitiesPage() {
     }
   }, []);
 
-  const loadAuditLogs = useCallback(async (targetScope = auditScope) => {
+  const loadAuditLogs = useCallback(async (targetScope = auditScope, targetLimit = auditLimit) => {
     const brandId = activeBrand?.id;
     if (!brandId) return;
     setAuditLoading(true);
@@ -180,16 +191,27 @@ export default function ActivitiesPage() {
     try {
       const auditUrl =
         targetScope === "tenant"
-          ? "/audit-logs?scope=tenant"
-          : `/audit-logs?brandId=${brandId}`;
-      const auditRes = await apiRequest<{ auditLogs: any[] }>(auditUrl);
+          ? `/audit-logs?scope=tenant&brandId=${brandId}&limit=${targetLimit}`
+          : `/audit-logs?brandId=${brandId}&limit=${targetLimit}`;
+      const auditRes = await apiRequest<{
+        auditLogs: any[];
+        meta?: {
+          scope: string;
+          limit: number;
+          returnedCount: number;
+          totalInScope: number;
+          activeBrandCount: number | null;
+          workspaceCount: number | null;
+        };
+      }>(auditUrl);
       setAuditLogs(auditRes.auditLogs || []);
+      if (auditRes.meta) setAuditMeta(auditRes.meta);
     } catch {
       // Retain existing logs if scoped audit fetch fails transiently
     } finally {
       setAuditLoading(false);
     }
-  }, [activeBrand?.id, auditScope]);
+  }, [activeBrand?.id, auditScope, auditLimit]);
 
   const loadAll = useCallback(async (manual = false, silent = false) => {
     const brandId = activeBrand?.id;
@@ -212,15 +234,25 @@ export default function ActivitiesPage() {
     try {
       const auditUrl =
         auditScopeRef.current === "tenant"
-          ? "/audit-logs?scope=tenant"
-          : `/audit-logs?brandId=${brandId}`;
+          ? `/audit-logs?scope=tenant&brandId=${brandId}&limit=${auditLimitRef.current}`
+          : `/audit-logs?brandId=${brandId}&limit=${auditLimitRef.current}`;
       const [actRes, appRes, skillRes, propRes, agentRes, auditRes] = await Promise.all([
         apiRequest<{ activities: ActivityWorkflow[]; activityEvents?: any[] }>(`/activities?brandId=${brandId}`),
         apiRequest<{ approvals: ApprovalItem[] }>(`/approvals?brandId=${brandId}`),
         apiRequest<{ skills: SkillItem[] }>(`/skills?brandId=${brandId}`),
         apiRequest<{ proposals: ProposalItem[] }>(`/learning/proposals?brandId=${brandId}`),
         apiRequest<{ agents: any[] }>("/agents"),
-        apiRequest<{ auditLogs: any[] }>(auditUrl),
+        apiRequest<{
+          auditLogs: any[];
+          meta?: {
+            scope: string;
+            limit: number;
+            returnedCount: number;
+            totalInScope: number;
+            activeBrandCount: number | null;
+            workspaceCount: number | null;
+          };
+        }>(auditUrl),
       ]);
       if (reqSeq !== loadSeqRef.current) return;
       const nextApprovals = appRes.approvals || [];
@@ -241,6 +273,7 @@ export default function ActivitiesPage() {
       setProposals(propRes.proposals || []);
       setAgents(agentRes.agents || []);
       setAuditLogs(auditRes.auditLogs || []);
+      if (auditRes.meta) setAuditMeta(auditRes.meta);
       if (manual) {
         await refreshWorkspace().catch(() => {});
         setBanner(`Activities and approvals refreshed at ${new Date().toLocaleTimeString()}.`);
@@ -258,8 +291,12 @@ export default function ActivitiesPage() {
   }, [loadAll]);
 
   useEffect(() => {
-    loadAuditLogs(auditScope);
-  }, [auditScope, loadAuditLogs]);
+    setAuditMeta(null);
+  }, [activeBrand?.id]);
+
+  useEffect(() => {
+    loadAuditLogs(auditScope, auditLimit);
+  }, [auditScope, auditLimit, loadAuditLogs]);
 
   useEffect(() => {
     if (!banner) return;
@@ -1292,11 +1329,18 @@ export default function ActivitiesPage() {
       ) : (
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-sm text-slate-800">
-              Immutable Governance Audit Log
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-sm text-slate-800">
+                Immutable Governance Audit Log
+              </span>
+              {auditMeta && (
+                <span className="text-[11px] font-medium text-slate-500">
+                  Showing {auditMeta.returnedCount} of {auditMeta.totalInScope} event(s) (cap {auditMeta.limit})
+                </span>
+              )}
+            </div>
             {["OWNER", "ADMIN"].includes(currentUser?.role || "") && (
-              <div className="flex items-center gap-1.5 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setAuditScope("brand")}
@@ -1307,6 +1351,9 @@ export default function ActivitiesPage() {
                   }`}
                 >
                   Active Brand Only
+                  {auditMeta?.activeBrandCount !== null && auditMeta?.activeBrandCount !== undefined
+                    ? ` (${auditMeta.activeBrandCount})`
+                    : ""}
                 </button>
                 <button
                   type="button"
@@ -1318,7 +1365,20 @@ export default function ActivitiesPage() {
                   }`}
                 >
                   All Businesses & Brands
+                  {auditMeta?.workspaceCount !== null && auditMeta?.workspaceCount !== undefined
+                    ? ` (${auditMeta.workspaceCount})`
+                    : ""}
                 </button>
+                <select
+                  aria-label="Audit log limit"
+                  value={auditLimit}
+                  onChange={(e) => setAuditLimit(Number(e.target.value))}
+                  className="px-2 py-1 rounded-md bg-white border border-slate-200 text-slate-700 font-medium cursor-pointer"
+                >
+                  <option value={100}>Cap: 100</option>
+                  <option value={200}>Cap: 200</option>
+                  <option value={500}>Cap: 500</option>
+                </select>
               </div>
             )}
           </div>

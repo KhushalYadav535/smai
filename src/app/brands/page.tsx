@@ -68,7 +68,7 @@ interface ResearchPermission {
 }
 
 export default function BrandsPage() {
-  const { user: currentUser, tenant, businesses, activeBusiness, activeBrand, selectBrand, refreshWorkspace, updateTenantInfo, patchBusinessLocal, patchBrandLocal, addBusinessLocal, addBrandLocal } = useWorkspace();
+  const { user: currentUser, tenant, businesses, activeBusiness, activeBrand, selectBrand, refreshWorkspace, updateTenantInfo, patchBusinessLocal, patchBrandLocal, addBusinessLocal, addBrandLocal, removeBusinessLocal, removeBrandLocal } = useWorkspace();
   const [tab, setTab] = useState<"brain" | "knowledge" | "permissions" | "org" | "team">("brain");
   const [facts, setFacts] = useState<BrainFact[]>([]);
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
@@ -180,6 +180,7 @@ export default function BrandsPage() {
     action: () => Promise<void>;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const confirmBusyRef = useRef(false);
   const permQueueRef = useRef<Record<string, Promise<void>>>({});
   const permSeqRef = useRef<Record<string, number>>({});
   const brandLoadSeqRef = useRef(0);
@@ -228,8 +229,6 @@ export default function BrandsPage() {
       }
       if (bmRes.status === "fulfilled") {
         setBrandMembers(bmRes.value.members || []);
-      } else {
-        setBrandMembers([]);
       }
     } finally {
       if (seq === adminLoadSeqRef.current) setLoadingMembers(false);
@@ -764,12 +763,14 @@ export default function BrandsPage() {
       description: `Disconnect ${acc?.platform || "social"} account ${acc?.accountHandle || ""}?`,
       confirmLabel: "Disconnect",
       action: async () => {
+        setSocialAccounts((prev) => prev.filter((a) => a.id !== accountId));
         try {
           await apiRequest(`/brands/${targetBrandId}/social-accounts/${accountId}`, { method: "DELETE" });
           setBanner("Social account disconnected.");
-          await loadBrandWorkspace(true);
+          loadBrandWorkspace(true).catch(() => {});
         } catch (err: any) {
           setError(err?.message || "Failed to disconnect social account.");
+          loadBrandWorkspace(true).catch(() => {});
         }
       },
     });
@@ -830,6 +831,7 @@ export default function BrandsPage() {
     if (!activeBrand || isDeleting(userId)) return;
     markDeleting(userId, true);
     setError("");
+    const prevBrandMembers = brandMembers;
     try {
       if (hasAccess) {
         setBrandMembers((prev) => prev.filter((m) => m.userId !== userId));
@@ -844,8 +846,10 @@ export default function BrandsPage() {
         await apiRequest(`/brands/${activeBrand.id}/members`, { method: "POST", body: { userId, role: memberRole } });
         setBanner(`Assigned member (${memberRole}) access on ${activeBrand.name}. Workspace Owners & Admins keep full access.`);
       }
-      await loadAdminData();
+      // Z108: Release button lock immediately once mutation commits; refresh admin data asynchronously.
+      loadAdminData().catch(() => {});
     } catch (err: any) {
+      setBrandMembers(prevBrandMembers);
       setError(err?.message || "Failed to update brand membership.");
     } finally {
       markDeleting(userId, false);
@@ -871,11 +875,14 @@ export default function BrandsPage() {
         if (isDeleting(membershipId)) return;
         markDeleting(membershipId, true);
         setError("");
+        const prevMembers = teamMembers;
+        setTeamMembers((prev) => prev.filter((m) => m.id !== membershipId));
         try {
           await apiRequest(`/team/members/${membershipId}`, { method: "DELETE" });
           setBanner(`Removed team member ${email || "account"} from workspace.`);
-          await loadAdminData();
+          loadAdminData().catch(() => {});
         } catch (err: any) {
+          setTeamMembers(prevMembers);
           setError(err?.message || "Failed to remove team member.");
         } finally {
           markDeleting(membershipId, false);
@@ -926,7 +933,8 @@ export default function BrandsPage() {
             retentionDays: savedRetention,
           });
           setBanner(`Saved Tenant Policy: ${savedCadence} / ${savedRetention} days.`);
-          await Promise.all([refreshWorkspace().catch(() => {}), loadAdminData()]);
+          refreshWorkspace().catch(() => {});
+          loadAdminData().catch(() => {});
         } catch (err: any) {
           setError(err?.message || "Failed to update governance preferences.");
         } finally {
@@ -965,7 +973,8 @@ export default function BrandsPage() {
             { method: "DELETE" }
           );
           setBanner(`Permanently erased ${res.deletedDocuments} document(s) and ${res.deletedAssets} creative file(s) for ${targetBrand.name}.`);
-          await Promise.all([loadBrandWorkspace(true), loadAdminData()]);
+          loadBrandWorkspace(true).catch(() => {});
+          loadAdminData().catch(() => {});
         } catch (err: any) {
           setError(err?.message || "Brand data erasure failed.");
         } finally {
@@ -1118,11 +1127,13 @@ export default function BrandsPage() {
         setError("");
         try {
           const wasActiveBrand = brand.id === activeBrand?.id;
-          await apiRequest(`/brands/${brand.id}`, { method: "DELETE" });
+          await apiRequest(`/brands/${brand.id}`, { method: "DELETE", timeoutMs: 30000 });
+          removeBrandLocal(brand.id);
           setBanner(`Deleted brand "${brand.name}".`);
-          await refreshWorkspace();
+          // Z107: Do not block dialog close on secondary workspace refresh.
+          refreshWorkspace().catch(() => {});
           if (!wasActiveBrand) {
-            loadBrandWorkspace(true);
+            loadBrandWorkspace(true).catch(() => {});
           }
         } catch (err: any) {
           setError(err?.message || "Failed to delete brand.");
@@ -1145,11 +1156,13 @@ export default function BrandsPage() {
         setError("");
         try {
           const includesActiveBrand = (biz.brands || []).some((b) => b.id === activeBrand?.id);
-          await apiRequest(`/businesses/${biz.id}`, { method: "DELETE" });
+          await apiRequest(`/businesses/${biz.id}`, { method: "DELETE", timeoutMs: 30000 });
+          removeBusinessLocal(biz.id);
           setBanner(`Deleted business "${biz.name}".`);
-          await refreshWorkspace();
+          // Z107: Do not block dialog close on secondary workspace refresh.
+          refreshWorkspace().catch(() => {});
           if (!includesActiveBrand) {
-            loadBrandWorkspace(true);
+            loadBrandWorkspace(true).catch(() => {});
           }
         } catch (err: any) {
           setError(err?.message || "Failed to delete business.");
@@ -2074,7 +2087,13 @@ export default function BrandsPage() {
                                     : "border border-slate-200 text-slate-600 hover:bg-slate-50"
                                 }`}
                               >
-                                {hasBrandAccess ? "Remove Assignment" : "Restrict/Assign Brand"}
+                                {isDeleting(m.userId)
+                                  ? hasBrandAccess
+                                    ? "Assigning..."
+                                    : "Removing..."
+                                  : hasBrandAccess
+                                  ? "Remove Assignment"
+                                  : "Restrict/Assign Brand"}
                               </button>
                             </>
                           )}
@@ -2493,11 +2512,14 @@ export default function BrandsPage() {
           if (!confirmBusy) setConfirmState(null);
         }}
         onConfirm={async () => {
-          if (!confirmState) return;
+          const current = confirmState;
+          if (!current || confirmBusyRef.current) return;
+          confirmBusyRef.current = true;
           setConfirmBusy(true);
           try {
-            await confirmState.action();
+            await current.action();
           } finally {
+            confirmBusyRef.current = false;
             setConfirmBusy(false);
             setConfirmState(null);
           }

@@ -160,6 +160,7 @@ export default function PerformancePage() {
     action: () => Promise<void>;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const confirmBusyRef = useRef(false);
 
   const loadData = useCallback(async (silent = false) => {
     if (!activeBrand?.id) return;
@@ -316,12 +317,13 @@ export default function PerformancePage() {
         setMetrics((prev) => prev.filter((x) => x.id !== metricId));
         setInsights([]);
         try {
-          await apiRequest(`/performance/metrics/${metricId}`, { method: "DELETE" });
+          await apiRequest(`/performance/metrics/${metricId}`, { method: "DELETE", timeoutMs: 30000 });
           setBanner("Metric record deleted.");
-          await loadData(true);
+          // Z107: Close dialog immediately once DELETE resolves; refresh metrics asynchronously.
+          loadData(true).catch(() => {});
         } catch (err: any) {
           setError(err?.message || "Failed to delete metric record.");
-          loadData(true);
+          loadData(true).catch(() => {});
         } finally {
           markDeleting(metricId, false);
         }
@@ -343,12 +345,13 @@ export default function PerformancePage() {
         setBanner("");
         setSimulations((prev) => prev.filter((s) => s.id !== simulationId));
         try {
-          await apiRequest(`/ad-simulations/${simulationId}`, { method: "DELETE" });
+          await apiRequest(`/ad-simulations/${simulationId}`, { method: "DELETE", timeoutMs: 30000 });
           setBanner("Ad simulation deleted.");
-          await loadData(true);
+          // Z107: Close dialog immediately once DELETE resolves; refresh simulations asynchronously.
+          loadData(true).catch(() => {});
         } catch (err: any) {
           setError(err?.message || "Failed to delete ad simulation.");
-          loadData(true);
+          loadData(true).catch(() => {});
         } finally {
           markDeleting(simulationId, false);
         }
@@ -1091,11 +1094,14 @@ export default function PerformancePage() {
           if (!confirmBusy) setConfirmState(null);
         }}
         onConfirm={async () => {
-          if (!confirmState) return;
+          const current = confirmState;
+          if (!current || confirmBusyRef.current) return;
+          confirmBusyRef.current = true;
           setConfirmBusy(true);
           try {
-            await confirmState.action();
+            await current.action();
           } finally {
+            confirmBusyRef.current = false;
             setConfirmBusy(false);
             setConfirmState(null);
           }

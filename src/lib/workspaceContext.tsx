@@ -78,6 +78,8 @@ interface WorkspaceContextValue {
   patchBrandLocal: (brandId: string, patch: Partial<BrandSummary>) => void;
   addBusinessLocal: (biz: BusinessSummary) => void;
   addBrandLocal: (brand: BrandSummary) => void;
+  removeBusinessLocal: (businessId: string) => void;
+  removeBrandLocal: (brandId: string) => void;
   logout: () => void;
 }
 
@@ -251,6 +253,41 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
+  const removeBusinessLocal = useCallback((businessId: string) => {
+    if (!businessId) return;
+    mutationSeqRef.current += 1;
+    setBusinesses((prev) => {
+      const next = prev.filter((b) => b.id !== businessId);
+      setActiveBusinessId((curr) => (curr === businessId ? next[0]?.id || null : curr));
+      setActiveBrandId((curr) => {
+        const stillExists = next.some((b) => (b.brands || []).some((br) => br.id === curr));
+        return stillExists ? curr : next[0]?.brands?.[0]?.id || null;
+      });
+      return next;
+    });
+  }, []);
+
+  const removeBrandLocal = useCallback((brandId: string) => {
+    if (!brandId) return;
+    mutationSeqRef.current += 1;
+    setBusinesses((prev) => {
+      const next = prev.map((b) => ({
+        ...b,
+        brands: (b.brands || []).filter((br) => br.id !== brandId),
+      }));
+      setActiveBrandId((curr) => {
+        if (curr !== brandId) return curr;
+        const firstWithBrand = next.find((b) => (b.brands || []).length > 0);
+        if (firstWithBrand) {
+          setActiveBusinessId(firstWithBrand.id);
+          return firstWithBrand.brands[0].id;
+        }
+        return null;
+      });
+      return next;
+    });
+  }, []);
+
   const refreshWorkspace = useCallback(async () => {
     const token = getStoredToken();
     if (!token) {
@@ -381,6 +418,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         patchBrandLocal,
         addBusinessLocal,
         addBrandLocal,
+        removeBusinessLocal,
+        removeBrandLocal,
         logout,
       }}
     >

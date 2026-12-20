@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Loader2, X } from "lucide-react";
 
 export interface ConfirmDialogProps {
@@ -31,10 +31,20 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const [typedText, setTypedText] = useState("");
+  const submittingRef = useRef(false);
 
   useEffect(() => {
-    if (open) setTypedText("");
+    if (open) {
+      setTypedText("");
+      submittingRef.current = false;
+    }
   }, [open, requireTypedText]);
+
+  useEffect(() => {
+    if (!busy) {
+      submittingRef.current = false;
+    }
+  }, [busy]);
 
   useEffect(() => {
     if (!open) return;
@@ -122,8 +132,14 @@ export function ConfirmDialog({
           <button
             type="button"
             disabled={confirmDisabled}
-            onClick={() => {
-              if (!confirmDisabled) onConfirm();
+            onClick={async () => {
+              if (confirmDisabled || submittingRef.current) return;
+              submittingRef.current = true;
+              try {
+                await onConfirm();
+              } finally {
+                submittingRef.current = false;
+              }
             }}
             className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
               destructive ? "bg-rose-600 hover:bg-rose-700" : "bg-indigo-600 hover:bg-indigo-700"

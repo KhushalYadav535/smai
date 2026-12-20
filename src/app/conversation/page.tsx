@@ -1230,7 +1230,7 @@ export default function ConversationPage() {
       {/* Right Workspace Column — Viewport Locked */}
       <div className="flex-1 flex flex-col h-screen min-w-0 overflow-hidden">
         {/* Single Compact 56px Top Bar */}
-        <header className="h-14 shrink-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80 px-3 sm:px-5 flex items-center justify-between gap-3">
+        <header className="h-14 shrink-0 relative z-40 bg-white/95 backdrop-blur border-b border-slate-200/80 px-3 sm:px-5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -1357,22 +1357,32 @@ export default function ConversationPage() {
             <div className="relative" ref={helpMenuRef}>
               <button
                 type="button"
-                onClick={() => setHelpOpen((o) => !o)}
+                onClick={() => {
+                  setUserMenuOpen(false);
+                  setStatusPopoverOpen(false);
+                  setWorkspaceOpen(false);
+                  setHelpOpen((o) => !o);
+                }}
+                aria-expanded={helpOpen}
                 className="p-2 rounded-full border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
                 aria-label="How SM Management works"
               >
                 <HelpCircle className="h-4 w-4" />
               </button>
               {helpOpen && (
-                <div className="absolute right-0 mt-2 w-80 bg-white border border-slate-200 rounded-2xl shadow-xl p-4 z-50 text-xs space-y-2.5">
+                <div
+                  role="dialog"
+                  aria-label="How SM Management works"
+                  className="fixed sm:absolute right-3 sm:right-0 top-14 sm:top-auto sm:mt-2 w-[min(20rem,calc(100vw-1.5rem))] bg-white text-slate-900 border border-slate-200 rounded-2xl shadow-xl p-4 z-[60] text-xs space-y-2.5"
+                >
                   <div className="font-bold text-slate-900 text-sm">Working with your AI Agency Manager</div>
-                  <ul className="space-y-1.5 text-slate-600 list-disc list-inside leading-relaxed">
+                  <ul className="space-y-1.5 text-slate-700 list-disc list-inside leading-relaxed">
                     <li>Describe your goals or questions in plain language — no marketing jargon required.</li>
                     <li>Attach briefs, brand documents, or creative images with <strong>Add file</strong>.</li>
                     <li>Switch past threads or visit workspaces anytime from the left sidebar.</li>
                   </ul>
                   <div
-                    className="pt-2 border-t border-slate-100 text-[10px] text-slate-400 flex items-center justify-between font-mono"
+                    className="pt-2 border-t border-slate-100 text-[10px] text-slate-500 flex items-center justify-between font-mono"
                     title="Deployed UI and Backend API build commits"
                   >
                     <span>UI {UI_COMMIT}</span>
@@ -1386,17 +1396,27 @@ export default function ConversationPage() {
             <div className="relative" ref={userMenuRef}>
               <button
                 type="button"
-                onClick={() => setUserMenuOpen((o) => !o)}
+                onClick={() => {
+                  setHelpOpen(false);
+                  setStatusPopoverOpen(false);
+                  setWorkspaceOpen(false);
+                  setUserMenuOpen((o) => !o);
+                }}
+                aria-expanded={userMenuOpen}
                 aria-label="Account menu"
                 className="h-8 w-8 rounded-full bg-violet-100 hover:bg-violet-200/80 border border-violet-200 text-violet-800 text-xs font-bold flex items-center justify-center transition-colors cursor-pointer"
               >
                 {userInitials}
               </button>
               {userMenuOpen && (
-                <div className="absolute right-0 mt-2 w-60 bg-white border border-slate-200 rounded-2xl shadow-xl py-2 z-50 text-xs">
+                <div
+                  role="dialog"
+                  aria-label="Account details"
+                  className="fixed sm:absolute right-3 sm:right-0 top-14 sm:top-auto sm:mt-2 w-[min(15rem,calc(100vw-1.5rem))] bg-white text-slate-900 border border-slate-200 rounded-2xl shadow-xl py-2 z-[60] text-xs"
+                >
                   <div className="px-4 py-2 border-b border-slate-100">
                     <div className="font-bold text-slate-900 truncate">{user.name}</div>
-                    <div className="text-slate-500 truncate">{user.email}</div>
+                    <div className="text-slate-600 truncate">{user.email}</div>
                     <div className="mt-1 inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-semibold text-slate-700">
                       {user.role} · {tenant?.name || "Workspace"}
                     </div>
