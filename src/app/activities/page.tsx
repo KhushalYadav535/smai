@@ -94,6 +94,25 @@ interface ProposalItem {
   skill: SkillItem;
 }
 
+function formatLocalTimestamp(value?: string | null): string {
+  if (!value) return "";
+  try {
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return String(value);
+    // Z92: Never combine dateStyle/timeStyle with timeZoneName (throws TypeError in Intl.DateTimeFormat)
+    return d.toLocaleString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short",
+    });
+  } catch {
+    return String(value);
+  }
+}
+
 export default function ActivitiesPage() {
   const { activeBrand, user: currentUser, refreshWorkspace, adjustPendingApprovals, setBrandPendingApprovals } = useWorkspace();
   const loadedBrandRef = useRef<string | null>(null);
@@ -324,12 +343,42 @@ export default function ActivitiesPage() {
   async function cancelWorkflow(id: string) {
     setError("");
     const seq = ++bannerSeqRef.current;
+    const target = activities.find((a) => a.id === id);
+    const rootId = (target as any)?.rootObjectId;
+    // Z89: Immediately update workflow header/status to CANCELLED before waiting for refetch
+    setActivities((prev) =>
+      prev.map((act) => {
+        const isSibling =
+          Boolean(rootId) &&
+          (act as any).rootObjectId === rootId &&
+          ["CREATED", "READY", "RUNNING", "WAITING_FOR_USER", "BLOCKED"].includes(act.status);
+        if (act.id === id || isSibling) {
+          return {
+            ...act,
+            status: "CANCELLED",
+            isPaused: false,
+            pauseReason: "Cancelled by user.",
+            currentStep: "Cancelled by user",
+            nextAction: undefined,
+          };
+        }
+        return act;
+      })
+    );
     try {
-      await apiRequest(`/activities/${id}/cancel`, { method: "POST" });
+      const res = await apiRequest<{ activity?: Partial<ActivityWorkflow> }>(`/activities/${id}/cancel`, {
+        method: "POST",
+      });
+      if (res?.activity) {
+        setActivities((prev) =>
+          prev.map((act) => (act.id === id ? { ...act, ...res.activity, status: "CANCELLED" } : act))
+        );
+      }
       if (bannerSeqRef.current === seq) setBanner("Workflow chain cancelled.");
       await loadAll(false, true);
     } catch (err: any) {
       setError(err?.message || "Cancel failed.");
+      await loadAll(false, true);
     }
   }
 
@@ -1298,7 +1347,7 @@ export default function ActivitiesPage() {
                       </div>
                       {ev.createdAt && (
                         <span className="text-[11px] text-slate-500 shrink-0">
-                          {new Date(ev.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZoneName: "short" })}
+                          {formatLocalTimestamp(ev.createdAt)}
                         </span>
                       )}
                     </div>
@@ -1321,7 +1370,7 @@ export default function ActivitiesPage() {
                 </div>
                 <div className="flex items-center gap-3 text-slate-500 shrink-0">
                   <StatusBadge status={log.outcome} />
-                  <span>{new Date(log.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZoneName: "short" })}</span>
+                  <span>{formatLocalTimestamp(log.createdAt)}</span>
                 </div>
               </div>
             ))}

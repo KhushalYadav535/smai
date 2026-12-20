@@ -19,6 +19,47 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+
+class PageErrorBoundary extends React.Component<
+  { children: React.ReactNode; resetKey?: string },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode; resetKey?: string }) {
+    super(props);
+    this.state = { hasError: false, message: "" };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || "A client-side error occurred while rendering this view." };
+  }
+  componentDidUpdate(prevProps: { resetKey?: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, message: "" });
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="bg-white border border-rose-200 rounded-2xl p-8 max-w-xl mx-auto mt-10 text-center space-y-3 shadow-sm">
+          <div className="text-base font-bold text-slate-900">This view encountered an error</div>
+          <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 break-words">
+            {this.state.message}
+          </p>
+          <p className="text-xs text-slate-500">
+            The workspace shell and navigation remain available — switch pages or retry below.
+          </p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, message: "" })}
+            className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            Try Again
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 import { useWorkspace } from "@/lib/workspaceContext";
 import {
   BrandSwitcher,
@@ -229,7 +270,9 @@ export function AppShell({
           </div>
         )}
 
-        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+          <PageErrorBoundary resetKey={pathname}>{children}</PageErrorBoundary>
+        </main>
       </div>
     </div>
   );

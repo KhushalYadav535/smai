@@ -65,7 +65,7 @@ export default function AutomationPage() {
   const [loading, setLoading] = useState(true);
   const [loadedBrandId, setLoadedBrandId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [banner, setBanner] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [banner, setBanner] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
 
   const [tenantState, setTenantState] = useState<any>(null);
   const [brandPolicy, setBrandPolicy] = useState<any>(null);
@@ -130,12 +130,16 @@ export default function AutomationPage() {
     loadAll();
   }, [loadAll]);
 
-  async function runAction(key: string, fn: () => Promise<string>) {
+  async function runAction(key: string, fn: () => Promise<string | { kind?: "ok" | "warn"; text: string }>) {
     setBusyAction(key);
     setBanner(null);
     try {
-      const msg = await fn();
-      setBanner({ kind: "ok", text: msg });
+      const res = await fn();
+      if (typeof res === "string") {
+        setBanner({ kind: "ok", text: res });
+      } else {
+        setBanner({ kind: res.kind || "ok", text: res.text });
+      }
       await loadAll();
     } catch (err: any) {
       setBanner({ kind: "err", text: err?.message || "Action failed." });
@@ -168,6 +172,8 @@ export default function AutomationPage() {
             className={`p-3.5 rounded-xl border text-sm flex items-center gap-2 ${
               banner.kind === "ok"
                 ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                : banner.kind === "warn"
+                ? "bg-amber-50 border-amber-300 text-amber-900"
                 : "bg-rose-50 border-rose-200 text-rose-800"
             }`}
           >
@@ -668,6 +674,13 @@ export default function AutomationPage() {
                                       if (res.job) {
                                         setJobs((prev) => prev.map((row) => (row.id === job.id ? res.job : row)));
                                       }
+                                      // Z87: Surface explicit amber warning banner when Retry cannot release a kill-switch HELD job
+                                      if (res.heldByKillSwitch) {
+                                        return {
+                                          kind: "warn" as const,
+                                          text: res.message || `Still HELD — emergency kill switch is active for ${job.platform}.`,
+                                        };
+                                      }
                                       return res.message || `Re-queued ${job.platform} publish job.`;
                                     })
                                   }
@@ -973,8 +986,22 @@ export default function AutomationPage() {
                                           sig.id === p.signalId ? { ...sig, status: "DISMISSED" } : sig
                                         )
                                       );
+                                      // Z86: Optimistically decrement today's digest pendingProposals immediately on dismiss
+                                      setDigests((prev) =>
+                                        prev.map((d, idx) =>
+                                          idx === 0 && d?.stats && typeof d.stats.pendingProposals === "number"
+                                            ? {
+                                                ...d,
+                                                stats: {
+                                                  ...d.stats,
+                                                  pendingProposals: Math.max(0, d.stats.pendingProposals - 1),
+                                                },
+                                              }
+                                            : d
+                                        )
+                                      );
                                       await apiRequest(`/proactive/proposals/${p.id}/dismiss`, { method: "POST" });
-                                      return `Dismissed "${p.triggerSummary || p.actionType}".`;
+                                      return `Dismissed "${p.triggerSummary || p.actionType}" and synced Daily Digest.`;
                                     })
                                   }
                                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer"

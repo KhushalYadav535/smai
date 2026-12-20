@@ -99,7 +99,9 @@ export default function StrategyPage() {
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [adoptedPositioningKey, setAdoptedPositioningKey] = useState<string | null>(null);
+  const [adoptingPositioning, setAdoptingPositioning] = useState(false);
   const [confirmedAssumptionKeys, setConfirmedAssumptionKeys] = useState<Record<string, boolean>>({});
+  const [confirmingAssumptionKey, setConfirmingAssumptionKey] = useState<string | null>(null);
   const [brainFacts, setBrainFacts] = useState<Array<{ title?: string; value?: string; adoptedFromType?: string | null; adoptedFromId?: string | null; adoptedFromVersion?: number | null; sourceRef?: string | null }>>([]);
 
   const loadStrategies = useCallback(async (silent = false) => {
@@ -373,8 +375,9 @@ export default function StrategyPage() {
   );
 
   async function adoptPositioningToBrain() {
-    if (!activeStrategy || !activeVersion?.positioning || !activeBrand) return;
+    if (!activeStrategy || !activeVersion?.positioning || !activeBrand || adoptingPositioning) return;
     const key = `${activeStrategy.id}:${activeVersion.version}`;
+    setAdoptingPositioning(true);
     setError("");
     try {
       const res = await apiRequest<{ fact?: any }>("/brain/adopt-artifact", {
@@ -393,12 +396,15 @@ export default function StrategyPage() {
       setBanner("Adopted positioning line into Brand Brain (marked as agency-generated and confirmed by you).");
     } catch (err: any) {
       setError(err?.message || "Failed to adopt phrase.");
+    } finally {
+      setAdoptingPositioning(false);
     }
   }
 
   async function confirmAssumptionToBrain(assumptionIndex: number) {
-    if (!activeStrategy || !activeVersion) return;
+    if (!activeStrategy || !activeVersion || confirmingAssumptionKey) return;
     const key = `${activeStrategy.id}:${activeVersion.version}:${assumptionIndex}`;
+    setConfirmingAssumptionKey(key);
     setError("");
     try {
       const res = await apiRequest<{ fact?: any }>(`/strategies/${activeStrategy.id}/confirm-assumption`, {
@@ -410,6 +416,8 @@ export default function StrategyPage() {
       setBanner(`Confirmed assumption #${assumptionIndex + 1} into Brand Brain.`);
     } catch (err: any) {
       setError(err?.message || "Failed to confirm assumption.");
+    } finally {
+      setConfirmingAssumptionKey(null);
     }
   }
 
@@ -742,12 +750,14 @@ export default function StrategyPage() {
                         </h4>
                         <button
                           type="button"
-                          disabled={isPositioningPersistedInBrain}
+                          disabled={isPositioningPersistedInBrain || adoptingPositioning}
                           onClick={adoptPositioningToBrain}
                           className="text-[11px] font-semibold text-indigo-600 hover:underline disabled:text-emerald-700 disabled:no-underline disabled:cursor-default cursor-pointer"
                         >
                           {isPositioningPersistedInBrain
                             ? "Adopted to Brain ✓"
+                            : adoptingPositioning
+                            ? "Adopting..."
                             : "Adopt to Brand Brain"}
                         </button>
                       </div>
@@ -837,15 +847,19 @@ export default function StrategyPage() {
                               <span>• Assumption: {a}</span>
                               <button
                                 type="button"
-                                disabled={confirmed}
+                                disabled={confirmed || confirmingAssumptionKey === aKey}
                                 onClick={() => confirmAssumptionToBrain(i)}
                                 className={`shrink-0 px-2 py-0.5 rounded border text-[10px] font-semibold ${
                                   confirmed
                                     ? "border-emerald-300 bg-emerald-50 text-emerald-800 cursor-default"
-                                    : "border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 cursor-pointer"
+                                    : "border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 cursor-pointer disabled:opacity-60"
                                 }`}
                               >
-                                {confirmed ? "Confirmed ✓" : "Confirm to Brain"}
+                                {confirmed
+                                  ? "Confirmed ✓"
+                                  : confirmingAssumptionKey === aKey
+                                  ? "Confirming..."
+                                  : "Confirm to Brain"}
                               </button>
                             </li>
                           );

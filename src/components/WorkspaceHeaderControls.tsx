@@ -385,6 +385,31 @@ export function NotificationsPopover() {
     };
   }, [notifOpen, user?.id, notifScope, activeBrand?.id, setUnreadNotificationsCount]);
 
+  // Z80: If unread count changes while popover is open (e.g. autonomy promotion/demotion), re-fetch cleanly once
+  const lastFetchedUnreadRef = useRef<number>(-1);
+  useEffect(() => {
+    if (!notifOpen || !user?.id) {
+      lastFetchedUnreadRef.current = -1;
+      return;
+    }
+    const currentCount = notifScope === "all" ? counts.unreadNotificationsAll : counts.unreadNotifications;
+    if (lastFetchedUnreadRef.current === -1) {
+      lastFetchedUnreadRef.current = currentCount;
+      return;
+    }
+    if (currentCount === lastFetchedUnreadRef.current) return;
+    lastFetchedUnreadRef.current = currentCount;
+    const qs =
+      notifScope === "all" || !activeBrand?.id
+        ? "?scope=all"
+        : `?brandId=${encodeURIComponent(activeBrand.id)}`;
+    apiRequest<{ notifications: NotificationItem[] }>(`/notifications${qs}`)
+      .then((res) => {
+        if (Array.isArray(res.notifications)) setNotifications(res.notifications);
+      })
+      .catch(() => {});
+  }, [notifOpen, user?.id, notifScope, activeBrand?.id, counts.unreadNotifications, counts.unreadNotificationsAll]);
+
   async function markNotificationRead(id: string) {
     let unreadDelta = 0;
     setNotifications((prev) => {

@@ -195,24 +195,52 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
     );
   }
 
+  const [imgState, setImgState] = useState<"loading" | "loaded" | "error">("loading");
+  const previewSrc = resolveAssetPreviewSrc(asset);
+  const directUrl = resolveAssetUrl(asset.signedUrl || "");
+
+  useEffect(() => {
+    setImgState("loading");
+  }, [asset.id, asset.signedUrl]);
+
   return (
-    <div className={`${heightClass} w-full shrink-0 bg-slate-100 flex items-center justify-center overflow-hidden`}>
-      <img
-        key={`${asset.id}:${asset.signedUrl || ""}`}
-        src={resolveAssetPreviewSrc(asset)}
-        loading="eager"
-        onError={(e) => {
-          const img = e.currentTarget;
-          if (img.dataset.fallbackApplied) return;
-          img.dataset.fallbackApplied = "1";
-          const safeName = (asset.originalFilename || "Creative Asset").replace(/[<>&"]/g, "");
-          img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
-            `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="340" viewBox="0 0 600 340"><rect width="600" height="340" fill="#F1F5F9"/><text x="300" y="165" font-family="Arial,sans-serif" font-size="18" font-weight="700" fill="#334155" text-anchor="middle">${safeName}</text><text x="300" y="195" font-family="Arial,sans-serif" font-size="13" fill="#64748B" text-anchor="middle">${asset.mimeType || "Asset"}</text></svg>`
-          )}`;
-        }}
-        alt={asset.originalFilename}
-        className={`w-full h-full ${asset.mimeType === "image/svg+xml" ? "object-contain p-1.5" : "object-cover"}`}
-      />
+    <div className={`${heightClass} relative w-full shrink-0 bg-slate-100 flex items-center justify-center overflow-hidden`}>
+      {imgState === "loading" && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-slate-100 text-slate-400 animate-pulse">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          <span className="text-[10px] font-medium">Loading preview...</span>
+        </div>
+      )}
+      {imgState === "error" ? (
+        <div className="w-full h-full px-3 flex flex-col items-center justify-center text-center gap-1 bg-slate-100 text-slate-600">
+          <span className="text-xs font-semibold truncate max-w-full">{asset.originalFilename || "Creative Asset"}</span>
+          <span className="text-[10px] text-slate-500">
+            Preview unavailable ({asset.mimeType || "image"}) — regenerate or re-upload.
+          </span>
+          {directUrl && (
+            <a
+              href={directUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="text-[10px] font-semibold text-indigo-600 hover:underline"
+            >
+              Open signed URL
+            </a>
+          )}
+        </div>
+      ) : (
+        <img
+          key={`${asset.id}:${asset.signedUrl || ""}`}
+          src={previewSrc}
+          loading="eager"
+          onLoad={() => setImgState("loaded")}
+          onError={() => setImgState("error")}
+          alt={asset.originalFilename}
+          className={`w-full h-full transition-opacity ${imgState === "loaded" ? "opacity-100" : "opacity-0"} ${
+            asset.mimeType === "image/svg+xml" ? "object-contain p-1.5" : "object-cover"
+          }`}
+        />
+      )}
     </div>
   );
 }
@@ -439,8 +467,10 @@ export default function ContentStudioPage() {
       const res = await apiRequest<{
         contentItem: ContentItem;
         autonomy?: { autoApproved?: boolean; autonomyLevel?: string; queuedJobs?: any[] };
+        visualCardError?: string;
       }>(`/brands/${activeBrand.id}/content`, {
         method: "POST",
+        timeoutMs: form.generateWithAi || form.generateVisualCard ? 95000 : 45000,
         body: {
           topic: form.topic,
           objective: form.objective,
@@ -462,6 +492,9 @@ export default function ContentStudioPage() {
       setItems((prev) => [res.contentItem, ...prev.filter((i) => i.id !== res.contentItem.id)]);
       setSelectedId(res.contentItem.id);
       setSelectedVer(res.contentItem.currentVersion);
+      if (res.visualCardError) {
+        setError(`Post "${res.contentItem.topic}" was created, but the visual concept card failed: ${res.visualCardError}`);
+      }
       if (res.autonomy?.autoApproved) {
         const queuedCount = Array.isArray(res.autonomy.queuedJobs) ? res.autonomy.queuedJobs.length : 0;
         setBanner(
@@ -522,7 +555,9 @@ export default function ContentStudioPage() {
       }
       setBanner(
         uploadRes.deduplicated
-          ? "Identical asset already exists — reused."
+          ? attachToItem && activeItem
+            ? `Identical asset "${uploadRes.asset?.originalFilename || file.name}" already exists — reused and attached to "${activeItem.topic}".`
+            : `Identical asset "${uploadRes.asset?.originalFilename || file.name}" already exists — reused.`
           : attachToItem && activeItem
           ? `Attached "${file.name}" to "${activeItem.topic}".`
           : `Uploaded "${file.name}" with draft AI caption & tag suggestions.`
@@ -626,7 +661,9 @@ export default function ContentStudioPage() {
       setItems((prev) => prev.map((i) => (i.id === res.contentItem.id ? res.contentItem : i)));
       setSelectedVer(res.contentItem.currentVersion);
       setBanner(
-        shouldAutoSyncVariants
+        variantsEditedManually
+          ? `Saved v${res.contentItem.currentVersion} (${res.contentItem.status}) with manually edited platform variants.`
+          : shouldAutoSyncVariants
           ? `Saved v${res.contentItem.currentVersion} (${res.contentItem.status}) with synced platform variants.`
           : `Saved v${res.contentItem.currentVersion} (${res.contentItem.status}) — platform variants kept unchanged (auto-sync OFF).`
       );
@@ -1222,7 +1259,9 @@ export default function ContentStudioPage() {
                                 hashtags: "",
                                 contentPlanId: plan.id || "",
                                 slotId: slot.id || "",
-                                contentType: slot.contentType || "SINGLE_IMAGE",
+                                contentType: ["TEXT_POST", "SINGLE_IMAGE", "CAROUSEL", "SHORT_VIDEO_SCRIPT", "CAPTION_VARIANTS"].includes(slot.contentType)
+                                  ? slot.contentType
+                                  : "SINGLE_IMAGE",
                                 platforms: [slot.platform || "LINKEDIN"],
                               });
                               setCreateOpen(true);
@@ -1240,7 +1279,9 @@ export default function ContentStudioPage() {
                                 dayLabel: slot.dayLabel || "",
                                 platform: slot.platform || "LINKEDIN",
                                 pillar: slot.pillar || "",
-                                contentType: slot.contentType || "SINGLE_IMAGE",
+                                contentType: ["TEXT_POST", "SINGLE_IMAGE", "CAROUSEL", "SHORT_VIDEO_SCRIPT", "CAPTION_VARIANTS"].includes(slot.contentType)
+                                  ? slot.contentType
+                                  : "SINGLE_IMAGE",
                                 topic: slot.topic || "",
                               })
                             }
