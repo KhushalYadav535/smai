@@ -60,6 +60,7 @@ interface ConversationSummary {
   id: string;
   title: string;
   brandId: string;
+  status?: string;
   updatedAt: string;
   messages?: Array<{ content: string }>;
 }
@@ -306,7 +307,10 @@ export default function ConversationPage() {
       const targetStatus = statusOverride || threadViewStatus;
       if (!targetBrandId) return;
       const seq = ++convLoadSeqRef.current;
-      if (!silent) setLoadingThreads(true);
+      if (!silent) {
+        setLoadingThreads(true);
+        setConversations([]);
+      }
       try {
         const res = await apiRequest<{ conversations: ConversationSummary[] }>(
           `/conversations?brandId=${targetBrandId}&status=${targetStatus}`
@@ -895,10 +899,14 @@ export default function ConversationPage() {
       <div ref={threadMenuRef} className="flex-1 min-h-0 flex flex-col relative">
         <div className="px-3.5 pt-2.5 pb-1.5 flex items-center justify-between gap-1 shrink-0">
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 truncate">
-            {activeBrand?.name} Chats
+            {activeBrand?.name} {threadViewStatus === "ARCHIVED" ? "Archived" : "Chats"}
           </span>
           <div className="flex items-center gap-1">
-            <span className="text-[11px] text-slate-400">{loadingThreads ? "..." : conversations.length}</span>
+            <span className="text-[11px] text-slate-400">
+              {loadingThreads
+                ? "..."
+                : conversations.filter((c) => !c.status || c.status === threadViewStatus).length}
+            </span>
             <button
               type="button"
               onClick={() => setThreadMenuOpen((o) => !o)}

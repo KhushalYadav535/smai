@@ -87,6 +87,7 @@ export default function BrandsPage() {
   const [cadenceInput, setCadenceInput] = useState<"CONSERVATIVE" | "BALANCED" | "PROACTIVE">("BALANCED");
   const [retentionDaysInput, setRetentionDaysInput] = useState("365");
   const [loading, setLoading] = useState(true);
+  const [loadedBrandId, setLoadedBrandId] = useState<string | null>(null);
 
   const [factOpen, setFactOpen] = useState(false);
   const [factForm, setFactForm] = useState({
@@ -262,6 +263,7 @@ export default function BrandsPage() {
       setSocialAccounts(socialRes.accounts || []);
       setOauthStatus(socialRes.platformOAuthConfigured || null);
       setReadiness(readyRes?.readiness || null);
+      setLoadedBrandId(brandId);
       if (tab === "team" || tab === "org") {
         loadAdminData();
       }
@@ -1184,10 +1186,31 @@ export default function BrandsPage() {
     >
       <div className="flex flex-wrap gap-2 mb-5 border-b border-slate-200 pb-3">
         {[
-          { id: "brain", label: loading ? "Brand Brain" : `Brand Brain (${facts.length})`, icon: Brain },
-          { id: "knowledge", label: loading ? "Uploads & URLs" : `Uploads & URLs (${documents.length})`, icon: FileText },
+          {
+            id: "brain",
+            label:
+              loading || (activeBrand?.id && loadedBrandId !== activeBrand.id)
+                ? "Brand Brain (…)"
+                : `Brand Brain (${facts.length})`,
+            icon: Brain,
+          },
+          {
+            id: "knowledge",
+            label:
+              loading || (activeBrand?.id && loadedBrandId !== activeBrand.id)
+                ? "Uploads & URLs (…)"
+                : `Uploads & URLs (${documents.length})`,
+            icon: FileText,
+          },
           { id: "permissions", label: "Research Permissions & History", icon: Shield },
-          { id: "org", label: loading ? "Businesses & Brands" : `Businesses & Brands (${businesses.length})`, icon: Building2 },
+          {
+            id: "org",
+            label:
+              loading || (activeBrand?.id && loadedBrandId !== activeBrand.id)
+                ? "Businesses & Brands (…)"
+                : `Businesses & Brands (${businesses.length})`,
+            icon: Building2,
+          },
           { id: "team", label: "Team, Roles & Governance", icon: Users },
         ].map((t) => {
           const Icon = t.icon;

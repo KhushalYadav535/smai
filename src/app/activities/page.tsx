@@ -462,6 +462,7 @@ export default function ActivitiesPage() {
     setError("");
     setBatchResults([]);
     const seq = ++bannerSeqRef.current;
+    setBanner(`Processing ${selectedApprovalIds.length} selected approval(s) (${decision})...`);
     try {
       const res = await apiRequest<{
         results: Array<{ approvalId: string; title: string; status: "OK" | "ERROR"; decision?: string; error?: string }>;
@@ -1321,7 +1322,7 @@ export default function ActivitiesPage() {
             )}
           </div>
           <div className="divide-y divide-slate-100 text-xs">
-            {auditLoading && (
+            {auditLoading && auditLogs.length === 0 && standaloneEvents.length === 0 && (
               <div className="px-5 py-2.5 text-xs text-slate-500 flex items-center gap-1.5 bg-slate-50/70">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
                 Loading {auditScope === "tenant" ? "tenant-wide" : "brand"} audit logs...

@@ -466,7 +466,7 @@ export default function ContentStudioPage() {
         .map((h) => (h.startsWith("#") ? h : `#${h}`));
       const res = await apiRequest<{
         contentItem: ContentItem;
-        autonomy?: { autoApproved?: boolean; autonomyLevel?: string; queuedJobs?: any[] };
+        autonomy?: { autoApproved?: boolean; routedToHumanReview?: boolean; reason?: string; autonomyLevel?: string; queuedJobs?: any[] };
         visualCardError?: string;
       }>(`/brands/${activeBrand.id}/content`, {
         method: "POST",
@@ -502,6 +502,11 @@ export default function ContentStudioPage() {
             queuedCount > 0 ? ` and queued ${queuedCount} publish job(s).` : "."
           }`
         );
+      } else if (res.autonomy?.routedToHumanReview && res.autonomy?.reason) {
+        setBanner(
+          `Created "${res.contentItem.topic}" v${res.contentItem.currentVersion} — held for human review: ${res.autonomy.reason}`
+        );
+        if (submittedForApproval) adjustPendingApprovals(activeBrand.id, 1);
       } else {
         setBanner(`Created "${res.contentItem.topic}" v${res.contentItem.currentVersion}.`);
         if (submittedForApproval) adjustPendingApprovals(activeBrand.id, 1);
@@ -753,6 +758,7 @@ export default function ContentStudioPage() {
     if (!activeBrand || batchApprovingPlanId) return;
     setBatchApprovingPlanId(planId);
     setError("");
+    setBanner("Approving drafted posts in this content plan...");
     try {
       const res = await apiRequest<{ decidedCount: number }>(`/brands/${activeBrand.id}/content/approve-batch`, {
         method: "POST",
@@ -1780,11 +1786,14 @@ export default function ContentStudioPage() {
                               </span>
                             </div>
                             <p className="text-xs text-slate-800 whitespace-pre-wrap">{v.copy}</p>
-                            {v.cta && (
-                              <div className="text-[11px] text-slate-700 font-medium">
-                                CTA: {v.cta}
-                              </div>
-                            )}
+                            {v.cta &&
+                              !String(v.copy || "")
+                                .toLowerCase()
+                                .includes(String(v.cta).toLowerCase().replace(/[.!?,;:]+$/g, "").trim()) && (
+                                <div className="text-[11px] text-slate-700 font-medium">
+                                  CTA: {v.cta}
+                                </div>
+                              )}
                             {v.hashtags?.length > 0 && (
                               <div className="text-[11px] text-indigo-600">
                                 {v.hashtags.join(" ")}
@@ -2195,19 +2204,21 @@ export default function ContentStudioPage() {
                   contentType: editingSlot.contentType,
                   topic: editingSlot.topic,
                 };
-                await apiRequest(`/content-plans/${editingSlot.planId}`, {
+                const patchRes = await apiRequest<{ contentPlan?: any }>(`/content-plans/${editingSlot.planId}`, {
                   method: "PATCH",
                   body: { calendarItems: baseSlots },
                 });
-                // Z81: Immediately update local contentPlans state so edited slot topic shows right away
+                // Z94 / Z81: Prefer server-returned contentPlan (preserving canonical slot UUIDs) so Draft Post never hits stale slotId errors
                 setContentPlans((prev) =>
                   prev.map((p) =>
                     p.id === editingSlot.planId
-                      ? {
-                          ...p,
-                          calendarItems: baseSlots,
-                          slots: p.slots?.length ? baseSlots : p.slots,
-                        }
+                      ? patchRes?.contentPlan
+                        ? patchRes.contentPlan
+                        : {
+                            ...p,
+                            calendarItems: baseSlots,
+                            slots: p.slots?.length ? baseSlots : p.slots,
+                          }
                       : p
                   )
                 );
