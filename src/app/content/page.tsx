@@ -196,11 +196,21 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
   }
 
   const [imgState, setImgState] = useState<"loading" | "loaded" | "error">("loading");
+  const imgRef = useRef<HTMLImageElement | null>(null);
   const previewSrc = resolveAssetPreviewSrc(asset);
   const directUrl = resolveAssetUrl(asset.signedUrl || "");
 
   useEffect(() => {
+    // Z131: Decode cached images immediately and fail over to explicit error state after 10s (never spin forever).
+    if (imgRef.current && imgRef.current.complete) {
+      setImgState(imgRef.current.naturalWidth > 0 ? "loaded" : "error");
+      return;
+    }
     setImgState("loading");
+    const timer = setTimeout(() => {
+      setImgState((curr) => (curr === "loading" ? "error" : curr));
+    }, 10000);
+    return () => clearTimeout(timer);
   }, [asset.id, asset.signedUrl]);
 
   return (
@@ -215,7 +225,7 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
         <div className="w-full h-full px-3 flex flex-col items-center justify-center text-center gap-1 bg-slate-100 text-slate-600">
           <span className="text-xs font-semibold truncate max-w-full">{asset.originalFilename || "Creative Asset"}</span>
           <span className="text-[10px] text-slate-500">
-            Preview unavailable ({asset.mimeType || "image"}) — regenerate or re-upload.
+            Preview unavailable ({asset.mimeType || "image"}) — timed out or failed to decode.
           </span>
           {directUrl && (
             <a
@@ -230,6 +240,7 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
         </div>
       ) : (
         <img
+          ref={imgRef}
           key={`${asset.id}:${asset.signedUrl || ""}`}
           src={previewSrc}
           loading="eager"

@@ -174,8 +174,18 @@ export default function ActivitiesPage() {
   const [selectedApprovalIds, setSelectedApprovalIds] = useState<string[]>([]);
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchComment, setBatchComment] = useState("");
+  const [batchAdvanceChain, setBatchAdvanceChain] = useState(false);
   const [batchResults, setBatchResults] = useState<
-    Array<{ approvalId: string; title: string; status: "OK" | "ERROR"; decision?: string; error?: string }>
+    Array<{
+      approvalId: string;
+      title: string;
+      status: "OK" | "ERROR";
+      decision?: string;
+      error?: string;
+      chainDispatched?: boolean;
+      chainSkippedReason?: string | null;
+      chainWorkflowIntent?: string | null;
+    }>
   >([]);
 
   useEffect(() => {
@@ -513,15 +523,26 @@ export default function ActivitiesPage() {
     setBanner(`Processing ${selectedApprovalIds.length} selected approval(s) (${decision})...`);
     try {
       const res = await apiRequest<{
-        results: Array<{ approvalId: string; title: string; status: "OK" | "ERROR"; decision?: string; error?: string }>;
+        results: Array<{
+          approvalId: string;
+          title: string;
+          status: "OK" | "ERROR";
+          decision?: string;
+          error?: string;
+          chainDispatched?: boolean;
+          chainSkippedReason?: string | null;
+          chainWorkflowIntent?: string | null;
+        }>;
         succeededCount: number;
         failedCount: number;
+        dispatchedCount?: number;
       }>("/approvals/batch-decision", {
         method: "POST",
         body: {
           approvalIds: selectedApprovalIds,
           decision,
           comments: batchComment.trim() || undefined,
+          advanceChain: decision === "APPROVED" ? batchAdvanceChain : false,
         },
       });
       const okMap = new Map<string, string>();
@@ -538,10 +559,15 @@ export default function ActivitiesPage() {
       setSelectedApprovalIds([]);
       setBatchComment("");
       const verb = decision === "APPROVED" ? "Approved" : decision === "WITHDRAWN" ? "Dismissed" : "Rejected";
+      const dispNote =
+        decision === "APPROVED"
+          ? `, ${res.dispatchedCount ?? 0} downstream workflow(s) dispatched${batchAdvanceChain ? "" : " (chain auto-advance off)"}`
+          : "";
       if (bannerSeqRef.current === seq) {
-        setBanner(`Batch ${verb}: ${res.succeededCount} succeeded, ${res.failedCount} failed.`);
+        setBanner(`Batch ${verb}: ${res.succeededCount} succeeded, ${res.failedCount} failed${dispNote}.`);
       }
-      await loadAll(false, true);
+      // Z132: Unlock batch buttons immediately after decision commits; refresh asynchronously.
+      loadAll(false, true).catch(() => {});
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Batch approval decision failed.");
@@ -601,6 +627,7 @@ export default function ActivitiesPage() {
     if (evaluatingId) return;
     setEvaluatingId(proposalId);
     setError("");
+    setBanner("Running fixture evaluation against baseline...");
     try {
       const res = await apiRequest<{ proposal: ProposalItem }>(`/learning/proposals/${proposalId}/evaluate`, { method: "POST" });
       if (res.proposal) {
@@ -722,7 +749,7 @@ export default function ActivitiesPage() {
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 disabled:opacity-60 cursor-pointer"
             >
               {runningScheduler ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-              Run Scheduled Checks
+              {runningScheduler ? "Running checks..." : "Run Scheduled Checks"}
             </button>
           )}
           <button
@@ -1010,6 +1037,15 @@ export default function ActivitiesPage() {
                 Select all pending ({selectedApprovalIds.length}/{pendingApprovalsCount})
               </label>
               <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer mr-1">
+                  <input
+                    type="checkbox"
+                    checked={batchAdvanceChain}
+                    onChange={(e) => setBatchAdvanceChain(e.target.checked)}
+                    className="rounded border-slate-300 text-indigo-600"
+                  />
+                  Advance workflow chain after approve
+                </label>
                 <input
                   type="text"
                   value={batchComment}
@@ -1052,7 +1088,19 @@ export default function ActivitiesPage() {
                 <div key={r.approvalId} className="flex items-center justify-between gap-2">
                   <span className="truncate text-slate-700">{r.title}</span>
                   <span className={r.status === "OK" ? "text-emerald-700 font-semibold" : "text-rose-700 font-semibold"}>
-                    {r.status === "OK" ? `OK (${r.decision})` : `ERROR: ${r.error}`}
+                    {r.status === "OK"
+                      ? `OK (${r.decision})${
+                          r.chainDispatched
+                            ? ` · dispatched ${r.chainWorkflowIntent || "next stage"}`
+                            : r.decision === "APPROVED"
+                            ? r.chainSkippedReason === "CAMPAIGN_ALREADY_EXISTS"
+                              ? " · skipped duplicate campaign"
+                              : r.chainSkippedReason === "CONTENT_PLAN_ALREADY_EXISTS"
+                              ? " · skipped duplicate content plan"
+                              : " · no downstream stage spawned"
+                            : ""
+                        }`
+                      : `ERROR: ${r.error}`}
                   </span>
                 </div>
               ))}
@@ -1094,8 +1142,22 @@ export default function ActivitiesPage() {
                           Auto-approved ({String((app as any).policy).replace("AUTO_APPROVED_", "")})
                         </span>
                       )}
+                      {app.status === "WITHDRAWN" && (
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 border border-slate-300 text-slate-600 font-medium">
+                          {String((app as any).policy || "").startsWith("SUPERSEDED_BY_V")
+                            ? `Superseded by ${String((app as any).policy).replace("SUPERSEDED_BY_V", "v")}`
+                            : "Withdrawn"}
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-slate-600">{app.summary}</p>
+                    {app.status === "WITHDRAWN" && (
+                      <div className="text-[11px] text-slate-500">
+                        {String((app as any).policy || "").startsWith("SUPERSEDED_BY_V")
+                          ? `Automatically withdrawn when ${String((app as any).policy).replace("SUPERSEDED_BY_V", "v")} replaced this pending review.`
+                          : "Withdrawn from pending review before a final decision was recorded."}
+                      </div>
+                    )}
                     {app.decisions?.length > 0 && (
                       <div className="text-xs text-slate-500">
                         Decision note: {app.decisions[0].comments || "No comments"}
@@ -1203,7 +1265,7 @@ export default function ActivitiesPage() {
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                         >
                           {evaluatingId === p.id && <Loader2 className="h-3 w-3 animate-spin" />}
-                          Run Fixture Evaluation
+                          {evaluatingId === p.id ? "Evaluating fixtures..." : "Run Fixture Evaluation"}
                         </button>
                       )}
                       {p.status === "READY_FOR_APPROVAL" && (
