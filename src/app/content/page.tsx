@@ -1051,6 +1051,10 @@ export default function ContentStudioPage() {
                 setBanner("");
                 setError("");
                 setTab(t.id as any);
+                // Z136: Refresh plans/content when switching tabs so APPROVED status syncs immediately after /activities approval.
+                if (t.id === "plans" || t.id === "library") {
+                  loadContent(true).catch(() => {});
+                }
               }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 tab === t.id
@@ -1821,20 +1825,17 @@ export default function ContentStudioPage() {
                               </span>
                             </div>
                             <p className="text-xs text-slate-800 whitespace-pre-wrap">{v.copy}</p>
-                            {v.cta &&
-                              !String(v.copy || "")
-                                .toLowerCase()
-                                .includes(String(v.cta).toLowerCase().replace(/[.!?,;:]+$/g, "").trim()) && (
-                                <div className="text-[11px] text-slate-700 font-medium">
-                                  CTA: {v.cta}
-                                </div>
-                              )}
+                            {v.cta && (
+                              <div className="text-[11px] text-slate-700 font-medium">
+                                CTA: {v.cta}
+                              </div>
+                            )}
                             {v.hashtags?.length > 0 && (
                               <div className="text-[11px] text-indigo-600">
                                 {v.hashtags.join(" ")}
                               </div>
                             )}
-                            {v.formatTip && (
+                            {activeItem.contentType !== "CAPTION_VARIANTS" && v.formatTip && (
                               <div className="text-[11px] text-slate-500 italic">{v.formatTip}</div>
                             )}
                           </div>
@@ -1876,6 +1877,11 @@ export default function ContentStudioPage() {
             className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 shadow-xl space-y-4"
           >
             <h3 className="text-lg font-bold text-slate-900">Generate Multi-Platform Content</h3>
+            {form.slotId && (
+              <div className="text-[11px] px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800">
+                Linked Content Plan slot — topic preserved verbatim into draft and export.
+              </div>
+            )}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Topic / Idea</label>
               <input

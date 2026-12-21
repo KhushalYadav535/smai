@@ -175,6 +175,7 @@ export default function ActivitiesPage() {
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchComment, setBatchComment] = useState("");
   const [batchAdvanceChain, setBatchAdvanceChain] = useState(false);
+  const [singleAdvanceChain, setSingleAdvanceChain] = useState(false);
   const [batchResults, setBatchResults] = useState<
     Array<{
       approvalId: string;
@@ -335,20 +336,38 @@ export default function ActivitiesPage() {
     const chosenVer = decisionModal.approval.objectVersion;
     const brandId = activeBrand?.id || "";
     try {
-      await apiRequest(`/approvals/${targetId}/decision`, {
+      const res = await apiRequest<{
+        approval?: {
+          chainDispatched?: boolean;
+          chainSkippedReason?: string | null;
+          chainWorkflowIntent?: string | null;
+        };
+      }>(`/approvals/${targetId}/decision`, {
         method: "POST",
         body: {
           decision: chosenDecision,
           comments: decisionComment,
+          advanceChain: chosenDecision === "APPROVED" ? singleAdvanceChain : false,
         },
       });
       setApprovals((prev) =>
         prev.map((a) => (a.id === targetId ? { ...a, status: chosenDecision } : a))
       );
       if (brandId) adjustPendingApprovals(brandId, -1);
-      setBanner(`Decision "${chosenDecision}" recorded for ${chosenTitle} v${chosenVer}.`);
+      const chainNote =
+        chosenDecision === "APPROVED"
+          ? res?.approval?.chainDispatched
+            ? ` Next stage dispatched (${res.approval.chainWorkflowIntent || "workflow"}).`
+            : res?.approval?.chainSkippedReason === "CAMPAIGN_ALREADY_EXISTS"
+            ? " Skipped duplicate campaign workflow."
+            : res?.approval?.chainSkippedReason === "CONTENT_PLAN_ALREADY_EXISTS"
+            ? " Skipped duplicate content plan workflow."
+            : " No downstream workflow spawned (chain auto-advance off)."
+          : "";
+      setBanner(`Decision "${chosenDecision}" recorded for ${chosenTitle} v${chosenVer}.${chainNote}`);
       setDecisionModal(null);
       setDecisionComment("");
+      setSingleAdvanceChain(false);
       loadAll(false, true);
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
@@ -1136,17 +1155,18 @@ export default function ActivitiesPage() {
                       <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">
                         {app.objectType} v{app.objectVersion}
                       </span>
-                      <StatusBadge status={app.status} />
-                      {String((app as any).policy || "").startsWith("AUTO_APPROVED_") && (
-                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold">
-                          Auto-approved ({String((app as any).policy).replace("AUTO_APPROVED_", "")})
-                        </span>
-                      )}
-                      {app.status === "WITHDRAWN" && (
-                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 border border-slate-300 text-slate-600 font-medium">
+                      {app.status === "WITHDRAWN" ? (
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 border border-slate-300 text-slate-600 font-semibold">
                           {String((app as any).policy || "").startsWith("SUPERSEDED_BY_V")
                             ? `Superseded by ${String((app as any).policy).replace("SUPERSEDED_BY_V", "v")}`
                             : "Withdrawn"}
+                        </span>
+                      ) : (
+                        <StatusBadge status={app.status} />
+                      )}
+                      {String((app as any).policy || "").startsWith("AUTO_APPROVED_") && (
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold">
+                          Auto-approved ({String((app as any).policy).replace("AUTO_APPROVED_", "")})
                         </span>
                       )}
                     </div>
@@ -1569,10 +1589,29 @@ export default function ActivitiesPage() {
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
               />
             </div>
+            {decisionModal.decision === "APPROVED" && (
+              <label className="flex items-start gap-2 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={singleAdvanceChain}
+                  onChange={(e) => setSingleAdvanceChain(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-300 text-indigo-600"
+                />
+                <span>
+                  Advance workflow chain after approve
+                  <span className="block text-[11px] text-slate-500">
+                    Unchecked = approve this item only (no automatic campaign, plan, or post generation).
+                  </span>
+                </span>
+              </label>
+            )}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setDecisionModal(null)}
+                onClick={() => {
+                  setDecisionModal(null);
+                  setSingleAdvanceChain(false);
+                }}
                 className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
               >
                 Cancel

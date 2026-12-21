@@ -138,6 +138,10 @@ export default function BrandsPage() {
       return next;
     });
   const [executingResearch, setExecutingResearch] = useState(false);
+  const [researchNotice, setResearchNotice] = useState<{
+    kind: "ok" | "denied" | "error";
+    message: string;
+  } | null>(null);
   const [savingDomains, setSavingDomains] = useState(false);
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [savingFact, setSavingFact] = useState(false);
@@ -297,6 +301,7 @@ export default function BrandsPage() {
     setDocuments([]);
     setPermissions(null);
     setResearchJobs([]);
+    setResearchNotice(null);
     setSocialAccounts([]);
     setReadiness(null);
     setBrandMembers([]);
@@ -623,10 +628,19 @@ export default function BrandsPage() {
 
   async function runTestResearch(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand || !researchQuery || executingResearch) return;
+    if (!activeBrand) {
+      setResearchNotice({ kind: "error", message: "Select a brand before running research." });
+      return;
+    }
+    if (!researchQuery.trim()) {
+      setResearchNotice({ kind: "error", message: "Enter a research question before clicking Execute." });
+      return;
+    }
+    if (executingResearch) return;
     setExecutingResearch(true);
     setError("");
     setBanner("");
+    setResearchNotice(null);
     try {
       const targetUrls = targetUrlsText
         .split(",")
@@ -636,7 +650,7 @@ export default function BrandsPage() {
         `/brands/${activeBrand.id}/research-jobs`,
         {
           method: "POST",
-          body: { category: researchCategory, question: researchQuery, targetUrls },
+          body: { category: researchCategory, question: researchQuery.trim(), targetUrls },
         }
       );
       const createdJob = {
@@ -644,15 +658,23 @@ export default function BrandsPage() {
         findings: res.job?.findings || res.findings || [],
       };
       setResearchJobs((prev) => [createdJob, ...prev.filter((j) => j.id !== createdJob.id)]);
-      setResearchQuery("");
-      setTargetUrlsText("");
-      setBanner(
-        res.allowed
-          ? `Research job completed with ${createdJob.findings.length} recorded finding(s).`
-          : `Research blocked cleanly: ${createdJob.blockedReason}`
-      );
+      if (res.allowed) {
+        setResearchQuery("");
+        setTargetUrlsText("");
+        const msg = `Research job completed with ${createdJob.findings.length} recorded finding(s).`;
+        setBanner(msg);
+        setResearchNotice({ kind: "ok", message: msg });
+      } else {
+        // Z139: Surface permission denial explicitly inline and as an error (never a green banner or silent no-op).
+        const reason = createdJob.blockedReason || "This research category is disabled in Brand Research Permissions.";
+        const msg = `Research denied: ${reason}`;
+        setError(msg);
+        setResearchNotice({ kind: "denied", message: msg });
+      }
     } catch (err: any) {
-      setError(err?.message || "Research execution failed.");
+      const msg = err?.message || "Research execution failed or is not permitted for your role.";
+      setError(msg);
+      setResearchNotice({ kind: "error", message: msg });
     } finally {
       setExecutingResearch(false);
     }
@@ -1708,6 +1730,18 @@ export default function BrandsPage() {
                 placeholder="Optional target URLs (comma-separated, e.g. https://example.com)"
                 className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
               />
+              {researchNotice && (
+                <div
+                  role={researchNotice.kind === "ok" ? "status" : "alert"}
+                  className={`p-2.5 rounded-lg border text-xs font-medium ${
+                    researchNotice.kind === "ok"
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                      : "bg-rose-50 border-rose-200 text-rose-700"
+                  }`}
+                >
+                  {researchNotice.message}
+                </div>
+              )}
             </form>
 
             <div className="space-y-2.5">
