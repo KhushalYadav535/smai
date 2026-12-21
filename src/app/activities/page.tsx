@@ -282,6 +282,7 @@ export default function ActivitiesPage() {
         auditSeqRef.current += 1;
         setAuditLogs(auditRes.auditLogs || []);
         if (auditRes.meta) setAuditMeta(auditRes.meta);
+        setAuditLoading(false);
       }
       if (manual) {
         await refreshWorkspace().catch(() => {});
@@ -554,17 +555,25 @@ export default function ActivitiesPage() {
     setRunningScheduler(true);
     setError("");
     try {
-      const res = await apiRequest<{ reconciliation?: { recoveredCount?: number } }>("/tenant/scheduler/run", {
+      const res = await apiRequest<{
+        timedOut?: boolean;
+        message?: string;
+        reconciliation?: { recoveredCount?: number };
+      }>("/tenant/scheduler/run", {
         method: "POST",
+        timeoutMs: 30000,
         body: { respectQuietHours: false },
       });
       const rec = res?.reconciliation?.recoveredCount ?? 0;
-      setBanner(`Scheduled checks and reconciliation finished (${rec} missing stage(s) recovered).`);
-      // Z119: Re-enable Run Scheduled Checks button immediately once POST completes; refresh in background.
+      setBanner(
+        res?.message ||
+          `Scheduled checks and reconciliation finished (${rec} missing stage(s) recovered).`
+      );
+      // Z119 / Z125: Re-enable Run Scheduled Checks button immediately once POST completes; refresh in background.
       loadAll(false, true).catch(() => {});
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
-      setError(err?.message || "Could not run scheduled checks.");
+      setError(err?.message || "Could not run scheduled checks (request timed out or failed).");
     } finally {
       setRunningScheduler(false);
     }

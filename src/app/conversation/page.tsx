@@ -760,10 +760,11 @@ export default function ConversationPage() {
       setAttachmentIds((prev) => (prev.includes(res.attachment.id) ? prev : [...prev, res.attachment.id]));
       setAttachmentNames((prev) => [
         ...prev,
-        res.deduplicated ? `${file.name} (reused existing)` : file.name,
+        res.deduplicated ? `${file.name} (duplicate — reused existing)` : file.name,
       ]);
       if (res.deduplicated) {
         setError("");
+        setVoiceNote(`Identical file "${file.name}" already uploaded — reused existing attachment.`);
       }
     } catch (err: any) {
       setError(err?.message || "Attachment upload failed.");
@@ -2164,6 +2165,15 @@ export default function ConversationPage() {
                         <Paperclip className="h-3 w-3" /> {name}
                       </span>
                     ))}
+                  </div>
+                )}
+
+                {voiceNote && (
+                  <div className="mb-2 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-center justify-between">
+                    <span>{voiceNote}</span>
+                    <button type="button" onClick={() => setVoiceNote("")} className="text-amber-600 hover:text-amber-800 cursor-pointer">
+                      <X className="h-3 w-3" />
+                    </button>
                   </div>
                 )}
 

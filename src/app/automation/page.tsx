@@ -67,6 +67,7 @@ export default function AutomationPage() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
   const [queueFeedback, setQueueFeedback] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
+  const [vaultFeedback, setVaultFeedback] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
 
   const [tenantState, setTenantState] = useState<any>(null);
   const [brandPolicy, setBrandPolicy] = useState<any>(null);
@@ -336,9 +337,13 @@ export default function AutomationPage() {
                               : "border-slate-200 bg-white hover:border-slate-300"
                           }`}
                         >
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-2">
                             <span className="text-sm font-bold text-slate-900">{LEVEL_META[lvl].label}</span>
-                            {active && <CheckCircle2 className="h-4 w-4 text-indigo-600" />}
+                            {active && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-semibold">
+                                <CheckCircle2 className="h-3 w-3" /> Selected
+                              </span>
+                            )}
                           </div>
                           <p className="text-[11px] text-slate-600 mt-1">{LEVEL_META[lvl].desc}</p>
                         </button>
@@ -422,10 +427,11 @@ export default function AutomationPage() {
                   </div>
 
                   {isAdmin && (
-                    <button
-                      type="button"
-                      disabled={busyAction === "save-policy"}
-                      onClick={() =>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        disabled={busyAction === "save-policy"}
+                        onClick={() =>
                         runAction("save-policy", async () => {
                           await apiRequest(`/brands/${activeBrand.id}/autonomy`, {
                             method: "PATCH",
@@ -450,6 +456,13 @@ export default function AutomationPage() {
                     >
                       {busyAction === "save-policy" ? "Saving..." : "Save Autonomy Guardrails"}
                     </button>
+                      <span className="text-[11px] text-slate-600">
+                        Active: <strong>{LEVEL_META[brandPolicy?.autonomyLevel as AutonomyLevel]?.label || "L1 Assist"}</strong>
+                        {selectedLevel !== brandPolicy?.autonomyLevel && (
+                          <> → Selected: <strong className="text-indigo-700">{LEVEL_META[selectedLevel].label}</strong> (unsaved)</>
+                        )}
+                      </span>
+                    </div>
                   )}
 
                   {/* Evaluation History */}
@@ -784,12 +797,14 @@ export default function AutomationPage() {
                                 const r = await apiRequest<any>(`/brands/${activeBrand.id}/social-accounts/refresh-all`, {
                                   method: "POST",
                                 });
-                                return `Token health check complete: ${r.summary?.refreshedCount ?? 0} refreshed, ${r.summary?.alertedCount ?? 0} expiry alert(s).`;
+                                const msg = `Token health check complete: ${r.summary?.refreshedCount ?? 0} refreshed, ${r.summary?.alertedCount ?? 0} expiry alert(s).`;
+                                setVaultFeedback({ kind: "ok", text: msg });
+                                return msg;
                               })
                             }
                             className="px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold cursor-pointer"
                           >
-                            Refresh Expiring Tokens
+                            {busyAction === "refresh-all" ? "Checking..." : "Refresh Expiring Tokens"}
                           </button>
                           <button
                             type="button"
@@ -799,15 +814,24 @@ export default function AutomationPage() {
                                 const r = await apiRequest<any>(`/brands/${activeBrand.id}/engagement/poll`, {
                                   method: "POST",
                                 });
+                                const checked = r.checkedAccounts ?? (Array.isArray(r.results) ? r.results.length : 0);
+                                const degraded = Array.isArray(r.results)
+                                  ? r.results.filter((row: any) => row.degraded || row.ok === false).length
+                                  : 0;
                                 const totalNew = Array.isArray(r.results)
                                   ? r.results.reduce((acc: number, row: any) => acc + Number(row.createdCount || 0), 0)
                                   : 0;
-                                return `Polled ${r.checkedAccounts ?? 0} connected account(s): ${totalNew} new item(s) ingested.`;
+                                const msg =
+                                  checked === 0
+                                    ? "Engagement Poll complete: 0 connected accounts for this brand (nothing polled)."
+                                    : `Engagement Poll complete: ${checked} account(s) checked, ${totalNew} new item(s) ingested${degraded > 0 ? `, ${degraded} degraded` : ""}.`;
+                                setVaultFeedback({ kind: degraded > 0 ? "warn" : "ok", text: msg });
+                                return { kind: degraded > 0 ? "warn" : "ok", text: msg };
                               })
                             }
                             className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
                           >
-                            Poll Engagement
+                            {busyAction === "poll-eng" ? "Polling..." : "Poll Engagement"}
                           </button>
                           <button
                             type="button"
@@ -817,17 +841,39 @@ export default function AutomationPage() {
                                 const r = await apiRequest<any>(`/brands/${activeBrand.id}/metrics/sync`, {
                                   method: "POST",
                                 });
-                                return `Synced Insights metrics (${r.synced ?? 0} synced, ${r.degraded ?? 0} degraded).`;
+                                const synced = r.synced ?? 0;
+                                const degraded = r.degraded ?? 0;
+                                const msg =
+                                  synced === 0 && degraded === 0
+                                    ? "Metrics Sync complete: 0 published posts with connected accounts to sync."
+                                    : `Metrics Sync complete: ${synced} synced, ${degraded} degraded.`;
+                                setVaultFeedback({ kind: degraded > 0 ? "warn" : "ok", text: msg });
+                                return { kind: degraded > 0 ? "warn" : "ok", text: msg };
                               })
                             }
                             className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
                           >
-                            Sync Metrics
+                            {busyAction === "sync-metrics" ? "Syncing..." : "Sync Metrics"}
                           </button>
                         </>
                       )}
                     </div>
                   </div>
+
+                  {vaultFeedback && (
+                    <div
+                      role="status"
+                      className={`p-3 rounded-lg border text-xs font-medium ${
+                        vaultFeedback.kind === "ok"
+                          ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                          : vaultFeedback.kind === "warn"
+                          ? "bg-amber-50 border-amber-200 text-amber-800"
+                          : "bg-rose-50 border-rose-200 text-rose-800"
+                      }`}
+                    >
+                      {vaultFeedback.text}
+                    </div>
+                  )}
 
                   {accounts.length === 0 ? (
                     <div className="p-6 rounded-lg border border-dashed border-slate-300 text-center text-xs text-slate-500">
