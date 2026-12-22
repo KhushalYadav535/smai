@@ -45,6 +45,8 @@ interface CreativeAsset {
     svgContent?: string;
     renderMode?: string;
     degradedReason?: string;
+    groundingStatus?: string;
+    qaWarnings?: string[];
     [key: string]: any;
   };
 }
@@ -1626,6 +1628,7 @@ export default function ContentStudioPage() {
                               return;
                             }
                             let createdCount = 0;
+                            const scheduledDateIso = activeItem.scheduledFor || undefined;
                             for (const platform of targets) {
                               const res = await apiRequest<{ created?: boolean }>("/publish-queue", {
                                 method: "POST",
@@ -1633,13 +1636,17 @@ export default function ContentStudioPage() {
                                   contentItemId: activeItem.id,
                                   contentVersion: exportableVersionNum || activeItem.currentVersion,
                                   platform,
+                                  ...(scheduledDateIso ? { publishAt: scheduledDateIso } : {}),
                                 },
                               });
                               if (res.created !== false) createdCount += 1;
                             }
+                            const schedNote = scheduledDateIso
+                              ? ` (scheduled for ${new Date(scheduledDateIso).toLocaleDateString()})`
+                              : "";
                             setBanner(
                               createdCount > 0
-                                ? `Queued ${createdCount} new job(s) for ${targets.join(", ")} in Automation & Publish Queue.`
+                                ? `Queued ${createdCount} new job(s) for ${targets.join(", ")}${schedNote} in Automation & Publish Queue.`
                                 : `0 new job(s) added — already queued for ${targets.join(", ")} in Automation & Publish Queue.`
                             );
                             await loadContent(true);
@@ -1856,6 +1863,11 @@ export default function ContentStudioPage() {
                             {asset.aiMetadata?.degradedReason && (
                               <div className="text-[10px] text-amber-700 leading-tight">
                                 Fallback: {asset.aiMetadata.degradedReason}
+                              </div>
+                            )}
+                            {Array.isArray(asset.aiMetadata?.qaWarnings) && asset.aiMetadata.qaWarnings.length > 0 && (
+                              <div className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-1 leading-tight">
+                                QA Warning: {asset.aiMetadata.qaWarnings.join(" ")}
                               </div>
                             )}
                           </div>

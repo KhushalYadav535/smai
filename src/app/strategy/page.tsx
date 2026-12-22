@@ -633,6 +633,14 @@ export default function StrategyPage() {
 
               {editing ? (
                 <form onSubmit={saveEdit} className="space-y-4">
+                  {error && (
+                    <div
+                      role="alert"
+                      className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium"
+                    >
+                      {error}
+                    </div>
+                  )}
                   <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
                     {["DRAFT", "CHANGES_REQUESTED"].includes(activeStrategy.status)
                       ? "Editing a DRAFT updates the current version in place without creating a new version; submit for approval when ready."

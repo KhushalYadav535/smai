@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -89,9 +89,12 @@ export default function AutomationPage() {
   const [proactiveEnabled, setProactiveEnabled] = useState(true);
   const [minConfidence, setMinConfidence] = useState(0.75);
   const [killReason, setKillReason] = useState("");
+  // Z170: Sequence guard prevents older in-flight GET responses from clobbering optimistic/fresh mutation state (e.g. Dismiss).
+  const loadSeqRef = useRef(0);
 
   const loadAll = useCallback(async () => {
     if (!activeBrand?.id) return;
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       const [autoRes, queueRes, vaultRes, digestRes, proRes] = await Promise.all([
@@ -101,6 +104,7 @@ export default function AutomationPage() {
         apiRequest<any>(`/brands/${activeBrand.id}/daily-digest`),
         apiRequest<any>(`/brands/${activeBrand.id}/proactive`),
       ]);
+      if (seq !== loadSeqRef.current) return;
       setTenantState(autoRes.tenant || null);
       setBrandPolicy(autoRes.brand || null);
       setEvaluations(autoRes.evaluations || []);
@@ -123,9 +127,12 @@ export default function AutomationPage() {
       setProposals(proRes.proposals || []);
       setLoadedBrandId(activeBrand.id);
     } catch (err: any) {
+      if (seq !== loadSeqRef.current) return;
       setBanner({ kind: "err", text: err?.message || "Failed to load automation console." });
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [activeBrand?.id]);
 
@@ -136,6 +143,7 @@ export default function AutomationPage() {
   async function runAction(key: string, fn: () => Promise<string | { kind?: "ok" | "warn"; text: string }>) {
     setBusyAction(key);
     setBanner(null);
+    loadSeqRef.current += 1;
     try {
       const res = await fn();
       if (typeof res === "string") {
@@ -152,6 +160,10 @@ export default function AutomationPage() {
   }
 
   const effectiveKillSwitch = Boolean(tenantState?.killSwitchActive || brandPolicy?.killSwitchActive);
+  // Z169: Exclude CANCELLED rows from queue tab/header counts while keeping history visible in the table.
+  const nonCancelledJobsCount = jobs.filter((j) => j.status !== "CANCELLED").length;
+  const cancelledJobsCount = jobs.filter((j) => j.status === "CANCELLED").length;
+  const pendingProposalsCount = proposals.filter((p) => p.status === "PROPOSED").length;
 
   return (
     <AppShell
@@ -253,7 +265,7 @@ export default function AutomationPage() {
               <div className="bg-white border border-slate-200 rounded-xl p-4">
                 <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Proactive Proposals</div>
                 <div className="mt-1 text-xl font-bold text-slate-900">
-                  {proposals.filter((p) => p.status === "PROPOSED").length}{" "}
+                  {pendingProposalsCount}{" "}
                   <span className="text-xs font-normal text-slate-500">pending review</span>
                 </div>
               </div>
@@ -263,9 +275,9 @@ export default function AutomationPage() {
             <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
               {[
                 { id: "autonomy", label: "Autonomy & Kill Switches", icon: ShieldAlert },
-                { id: "queue", label: `Publish Queue (${jobs.length})`, icon: Send },
+                { id: "queue", label: `Publish Queue (${nonCancelledJobsCount})`, icon: Send },
                 { id: "vault", label: `Token Vault & Adapters (${accounts.length})`, icon: KeyRound },
-                { id: "proactive", label: `Morning Briefing & Proactive (${proposals.filter((p) => p.status === "PROPOSED").length})`, icon: TrendingUp },
+                { id: "proactive", label: `Morning Briefing & Proactive (${pendingProposalsCount})`, icon: TrendingUp },
               ].map((item) => {
                 const Icon = item.icon;
                 const active = tab === item.id;
@@ -638,6 +650,11 @@ export default function AutomationPage() {
                     <h2 className="text-base font-bold text-slate-900">Native DB-Backed Publish Queue</h2>
                     <p className="text-xs text-slate-500">
                       Publish-exactly-once via idempotency keys and external post ID checks. Queue approved items from Content Studio.
+                      {cancelledJobsCount > 0 && (
+                        <span className="ml-1 text-slate-400">
+                          ({cancelledJobsCount} cancelled excluded from queue counts)
+                        </span>
+                      )}
                     </p>
                   </div>
                   {canOperate && (
@@ -1106,21 +1123,28 @@ export default function AutomationPage() {
                                           sig.id === p.signalId ? { ...sig, status: "DISMISSED" } : sig
                                         )
                                       );
-                                      // Z86: Optimistically decrement today's digest pendingProposals immediately on dismiss
-                                      setDigests((prev) =>
-                                        prev.map((d, idx) =>
-                                          idx === 0 && d?.stats && typeof d.stats.pendingProposals === "number"
-                                            ? {
-                                                ...d,
-                                                stats: {
-                                                  ...d.stats,
-                                                  pendingProposals: Math.max(0, d.stats.pendingProposals - 1),
-                                                },
-                                              }
-                                            : d
-                                        )
-                                      );
-                                      await apiRequest(`/proactive/proposals/${p.id}/dismiss`, { method: "POST" });
+                                      // Z86 / Z170: Apply authoritative server proposal, signal, digest, and pending count immediately (zero race lag).
+                                      const res = await apiRequest<{
+                                        proposal?: any;
+                                        pendingProposalsCount?: number;
+                                        digest?: any;
+                                      }>(`/proactive/proposals/${p.id}/dismiss`, { method: "POST" });
+                                      if (res?.proposal) {
+                                        setProposals((prev) =>
+                                          prev.map((row) => (row.id === p.id ? { ...row, ...res.proposal } : row))
+                                        );
+                                      }
+                                      if (res?.digest) {
+                                        setDigests((prev) => [res.digest, ...prev.filter((d) => d.id !== res.digest.id)]);
+                                      } else if (typeof res?.pendingProposalsCount === "number") {
+                                        setDigests((prev) =>
+                                          prev.map((d, idx) =>
+                                            idx === 0 && d?.stats
+                                              ? { ...d, stats: { ...d.stats, pendingProposals: res.pendingProposalsCount } }
+                                              : d
+                                          )
+                                        );
+                                      }
                                       return `Dismissed "${p.triggerSummary || p.actionType}" and synced Daily Digest.`;
                                     })
                                   }
