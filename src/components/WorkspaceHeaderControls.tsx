@@ -462,6 +462,16 @@ export function NotificationsPopover() {
     }
   }
 
+  // Z177: Keep notification badge count synced whenever the browser tab regains focus.
+  useEffect(() => {
+    if (!user?.id) return;
+    const onFocus = () => {
+      refreshWorkspace().catch(() => {});
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [user?.id, refreshWorkspace]);
+
   const badgeCount = counts.unreadNotifications;
 
   return (

@@ -199,32 +199,53 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
 
   const [imgState, setImgState] = useState<"loading" | "loaded" | "error">("loading");
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const loadedSrcRef = useRef<string | null>(null);
   const previewSrc = resolveAssetPreviewSrc(asset);
   const directUrl = resolveAssetUrl(asset.signedUrl || "");
 
-  const syncDecodedState = useCallback((el: HTMLImageElement | null) => {
-    imgRef.current = el;
-    if (!el) return;
-    if (el.complete) {
-      setImgState(el.naturalWidth > 0 ? "loaded" : "error");
-    } else if (typeof el.decode === "function") {
-      el.decode()
-        .then(() => {
-          if (imgRef.current === el) setImgState("loaded");
-        })
-        .catch(() => {
-          if (imgRef.current === el && el.complete && el.naturalWidth === 0) {
-            setImgState("error");
-          }
-        });
-    }
-  }, []);
+  const syncDecodedState = useCallback(
+    (el: HTMLImageElement | null) => {
+      imgRef.current = el;
+      if (!el) return;
+      if (el.complete) {
+        if (el.naturalWidth > 0) {
+          loadedSrcRef.current = previewSrc;
+          setImgState("loaded");
+        } else {
+          setImgState("error");
+        }
+      } else if (typeof el.decode === "function") {
+        el.decode()
+          .then(() => {
+            if (imgRef.current === el) {
+              loadedSrcRef.current = previewSrc;
+              setImgState("loaded");
+            }
+          })
+          .catch(() => {
+            if (imgRef.current === el && el.complete && el.naturalWidth === 0) {
+              setImgState("error");
+            }
+          });
+      }
+    },
+    [previewSrc]
+  );
 
   useEffect(() => {
-    // Z131 / Z156: Key on resolved previewSrc and clear loading text immediately once cached/decoded.
+    // Z131 / Z156 / Z176: Never revert an already-decoded previewSrc back to "loading" and clear promptly once complete/decoded.
+    if (loadedSrcRef.current === previewSrc) {
+      setImgState("loaded");
+      return;
+    }
     const el = imgRef.current;
     if (el && el.complete) {
-      setImgState(el.naturalWidth > 0 ? "loaded" : "error");
+      if (el.naturalWidth > 0) {
+        loadedSrcRef.current = previewSrc;
+        setImgState("loaded");
+      } else {
+        setImgState("error");
+      }
       return;
     }
     setImgState("loading");
@@ -232,7 +253,10 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
     if (el && typeof el.decode === "function") {
       el.decode()
         .then(() => {
-          if (!cancelled) setImgState("loaded");
+          if (!cancelled) {
+            loadedSrcRef.current = previewSrc;
+            setImgState("loaded");
+          }
         })
         .catch(() => {
           if (!cancelled && el.complete && el.naturalWidth === 0) {
@@ -242,7 +266,7 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
     }
     const timer = setTimeout(() => {
       setImgState((curr) => (curr === "loading" ? "error" : curr));
-    }, 10000);
+    }, 6000);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -280,7 +304,10 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
           key={`${asset.id}:${previewSrc}`}
           src={previewSrc}
           loading="eager"
-          onLoad={() => setImgState("loaded")}
+          onLoad={() => {
+            loadedSrcRef.current = previewSrc;
+            setImgState("loaded");
+          }}
           onError={() => setImgState("error")}
           alt={asset.originalFilename}
           className={`w-full h-full transition-opacity ${imgState === "loaded" ? "opacity-100" : "opacity-0"} ${
@@ -1649,7 +1676,9 @@ export default function ContentStudioPage() {
                                 ? `Queued ${createdCount} new job(s) for ${targets.join(", ")}${schedNote} in Automation & Publish Queue.`
                                 : `0 new job(s) added — already queued for ${targets.join(", ")} in Automation & Publish Queue.`
                             );
-                            await loadContent(true);
+                            // Z176: Clear "Queueing..." button state immediately upon enqueue success (do not wait on secondary reload).
+                            setQueueingPostId(null);
+                            loadContent(true).catch(() => {});
                           } catch (err: any) {
                             setError(err?.message || "Failed to queue item for publishing.");
                           } finally {

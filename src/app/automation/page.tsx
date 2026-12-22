@@ -56,7 +56,7 @@ const JOB_STATUS_STYLE: Record<string, string> = {
 };
 
 export default function AutomationPage() {
-  const { activeBrand, user } = useWorkspace();
+  const { activeBrand, user, refreshWorkspace } = useWorkspace();
   const isAdmin = user?.role === "OWNER" || user?.role === "ADMIN";
   const canOperate = isAdmin || user?.role === "OPERATOR";
   const canApprove = isAdmin || user?.role === "OPERATOR" || user?.role === "APPROVER";
@@ -153,6 +153,8 @@ export default function AutomationPage() {
         setBanner({ kind: res.kind || "ok", text: res.text });
       }
       await loadAll();
+      // Z177: Keep global header notification bell & approvals badge synced live after automation mutations.
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setBanner({ kind: "err", text: err?.message || "Action failed." });
     } finally {
@@ -1102,24 +1104,40 @@ export default function AutomationPage() {
                               <div className="flex items-center gap-2 pt-1">
                                 <button
                                   type="button"
-                                  disabled={busyAction === `prop-ok-${p.id}`}
+                                  disabled={busyAction === `prop-ok-${p.id}` || busyAction === `prop-no-${p.id}`}
                                   onClick={() =>
                                     runAction(`prop-ok-${p.id}`, async () => {
+                                      // Z178 / Z177: Apply authoritative server EXECUTED status, signal, and digest immediately.
                                       const res = await apiRequest<any>(`/proactive/proposals/${p.id}/approve`, { method: "POST" });
-                                      if (res.routedToHumanReview) {
-                                        return `Created draft for "${p.triggerSummary || p.actionType}" and routed to human review: ${res.humanReviewReason}`;
+                                      if (res?.proposal) {
+                                        setProposals((prev) =>
+                                          prev.map((row) => (row.id === p.id ? { ...row, ...res.proposal } : row))
+                                        );
                                       }
-                                      return `Approved & executed "${p.triggerSummary || p.actionType}".`;
+                                      if (res?.signalStatus || res?.executed) {
+                                        setSignals((prev) =>
+                                          prev.map((sig) =>
+                                            sig.id === p.signalId ? { ...sig, status: res.signalStatus || "EXECUTED" } : sig
+                                          )
+                                        );
+                                      }
+                                      if (res?.digest) {
+                                        setDigests((prev) => [res.digest, ...prev.filter((d) => d.id !== res.digest.id)]);
+                                      }
+                                      if (res.routedToHumanReview) {
+                                        return `Executed draft for "${p.triggerSummary || p.actionType}" and routed to human review: ${res.humanReviewReason}`;
+                                      }
+                                      return `Approved & executed "${p.triggerSummary || p.actionType}" (${res?.proposal?.status || "EXECUTED"}).`;
                                     })
                                   }
-                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer disabled:opacity-50"
                                 >
                                   <CheckCircle2 className="h-3.5 w-3.5" />
-                                  Approve &amp; Execute
+                                  {busyAction === `prop-ok-${p.id}` ? "Executing..." : "Approve & Execute"}
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={busyAction === `prop-no-${p.id}`}
+                                  disabled={busyAction === `prop-no-${p.id}` || busyAction === `prop-ok-${p.id}`}
                                   onClick={() =>
                                     runAction(`prop-no-${p.id}`, async () => {
                                       setProposals((prev) =>
