@@ -69,7 +69,7 @@ interface ResearchPermission {
 }
 
 export default function BrandsPage() {
-  const { user: currentUser, tenant, businesses, activeBusiness, activeBrand, selectBrand, refreshWorkspace, updateTenantInfo, patchBusinessLocal, patchBrandLocal, addBusinessLocal, addBrandLocal, removeBusinessLocal, removeBrandLocal } = useWorkspace();
+  const { user: currentUser, tenant, businesses, activeBusiness, activeBrand, selectBrand, refreshWorkspace, updateTenantInfo, patchBusinessLocal, patchBrandLocal, addBusinessLocal, addBrandLocal, removeBusinessLocal, removeBrandLocal, logout } = useWorkspace();
   const isViewer = currentUser?.role === "VIEWER";
   const [tab, setTab] = useState<"brain" | "knowledge" | "permissions" | "org" | "team">("brain");
   const [facts, setFacts] = useState<BrainFact[]>([]);
@@ -641,6 +641,39 @@ export default function BrandsPage() {
     }
   }
 
+  function deleteCurrentWorkspace() {
+    if (!tenant || currentUser?.role !== "OWNER") return;
+    if (tenant.slug === "acme-growth-group") {
+      setError("The seeded demo workspace (Acme Growth Group) is protected and cannot be deleted.");
+      return;
+    }
+    setConfirmState({
+      title: `Permanently Delete Workspace "${tenant.name}"?`,
+      description:
+        "This permanently deletes the entire workspace, including all businesses, brands, users, chats, documents, assets, strategies, campaigns, content, and publish history. This cannot be undone.",
+      confirmLabel: "Permanently Delete Workspace",
+      requireTypedText: tenant.name,
+      requireTypedLabel: `Type "${tenant.name}" to confirm deletion`,
+      action: async () => {
+        setError("");
+        setBanner("");
+        try {
+          await apiRequest("/tenant", {
+            method: "DELETE",
+            body: { confirmName: tenant.name },
+            timeoutMs: 30000,
+          });
+          logout();
+          if (typeof window !== "undefined") {
+            window.location.assign("/login");
+          }
+        } catch (err: any) {
+          setError(err?.message || "Failed to delete workspace.");
+        }
+      },
+    });
+  }
+
   async function runTestResearch(e: React.FormEvent) {
     e.preventDefault();
     if (!activeBrand) {
@@ -673,18 +706,27 @@ export default function BrandsPage() {
         findings: res.job?.findings || res.findings || [],
       };
       setResearchJobs((prev) => [createdJob, ...prev.filter((j) => j.id !== createdJob.id)]);
-      if (res.allowed) {
-        setResearchQuery("");
-        setTargetUrlsText("");
-        const msg = `Research job completed with ${createdJob.findings.length} recorded finding(s).`;
-        setBanner(msg);
-        setResearchNotice({ kind: "ok", message: msg });
-      } else {
+      if (!res.allowed) {
         // Z139: Surface permission denial explicitly inline and as an error (never a green banner or silent no-op).
         const reason = createdJob.blockedReason || "This research category is disabled in Brand Research Permissions.";
         const msg = `Research denied: ${reason}`;
         setError(msg);
         setResearchNotice({ kind: "denied", message: msg });
+      } else if (createdJob.status === "FAILED") {
+        // Z162: Never show a green "completed" banner when the research job status is FAILED (e.g., HTTP 404).
+        const reason =
+          createdJob.blockedReason ||
+          (Array.isArray(createdJob.gaps) && createdJob.gaps[0]) ||
+          "Target URL could not be fetched.";
+        const msg = `Research job failed: ${reason}`;
+        setError(msg);
+        setResearchNotice({ kind: "error", message: msg });
+      } else {
+        setResearchQuery("");
+        setTargetUrlsText("");
+        const msg = `Research job completed with ${createdJob.findings.length} recorded finding(s).`;
+        setBanner(msg);
+        setResearchNotice({ kind: "ok", message: msg });
       }
     } catch (err: any) {
       const msg = err?.message || "Research execution failed or is not permitted for your role.";
@@ -2197,6 +2239,27 @@ export default function BrandsPage() {
                   )}
                 </form>
               </div>
+
+              {currentUser?.role === "OWNER" && (
+                <div className="bg-rose-50/70 border border-rose-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-rose-900">Danger Zone — Delete Workspace</h3>
+                    <p className="text-xs text-rose-800 mt-0.5">
+                      {tenant?.slug === "acme-growth-group"
+                        ? "The seeded demo workspace (Acme Growth Group) is protected and cannot be deleted."
+                        : `Permanently remove "${tenant?.name}" and all nested brands, users, records, and uploaded files.`}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={deleteCurrentWorkspace}
+                    disabled={!tenant || tenant.slug === "acme-growth-group" || confirmBusy}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Delete Workspace
+                  </button>
+                </div>
+              )}
 
               <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
                 <h3 className="text-sm font-bold text-slate-900">
