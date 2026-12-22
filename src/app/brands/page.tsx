@@ -470,7 +470,11 @@ export default function BrandsPage() {
         : res.message || `Uploaded "${file.name}" and extracted candidate facts for your confirmation.`;
       setBanner(msg);
       setDocUploadNotice({ kind: res.deduplicated ? "dedupe" : "ok", message: msg });
-      await loadBrandWorkspace(true);
+      // Z179 / Z182: Clear upload spinner immediately once API resolves; refresh workspace counts non-blocking.
+      setUploadingDoc(false);
+      e.target.value = "";
+      loadBrandWorkspace(true).catch(() => {});
+      refreshWorkspace().catch(() => {});
     } catch (err: any) {
       const msg = err?.message || "Document upload failed.";
       setError(msg);
@@ -1084,9 +1088,14 @@ export default function BrandsPage() {
             setDocuments([]);
             setFacts([]);
           }
+          // Z183 / Z182: Close hard-erase confirmation dialog immediately on success before non-blocking refreshes.
+          confirmBusyRef.current = false;
+          setConfirmBusy(false);
+          setConfirmState(null);
           setBanner(`Permanently erased ${res.deletedDocuments} document(s) and ${res.deletedAssets} creative file(s) for ${targetBrand.name}.`);
           loadBrandWorkspace(true).catch(() => {});
           loadAdminData().catch(() => {});
+          refreshWorkspace().catch(() => {});
         } catch (err: any) {
           setError(err?.message || "Brand data erasure failed.");
         } finally {

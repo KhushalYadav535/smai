@@ -532,22 +532,31 @@ export default function AutomationPage() {
                         onClick={() =>
                           runAction("brand-kill", async () => {
                             const next = !brandPolicy?.killSwitchActive;
+                            const trimmedReason = killReason.trim();
+                            const sentReason = trimmedReason || (next ? "Manual brand pause" : "Resumed");
                             const res = await apiRequest<any>(`/brands/${activeBrand.id}/kill-switch`, {
                               method: "POST",
-                              body: { active: next, reason: killReason || (next ? "Manual brand pause" : "Resumed") },
+                              body: { active: next, reason: sentReason },
                             });
                             if (next) {
-                              setBrandPolicy((prev: any) => (prev ? { ...prev, killSwitchActive: true } : prev));
+                              // Z181 / Z182: Store and display the operator's entered halt reason verbatim across policy, banner, and held jobs.
+                              const activeReason = res?.reason || res?.brand?.killSwitchReason || sentReason;
+                              const activeHoldReason = res?.holdReason || `Held by emergency brand kill switch: ${activeReason}`;
+                              setBrandPolicy((prev: any) =>
+                                prev ? { ...prev, killSwitchActive: true, killSwitchReason: activeReason } : prev
+                              );
                               setJobs((prev) =>
                                 prev.map((j) =>
                                   j.status === "QUEUED"
-                                    ? { ...j, status: "HELD", holdReason: "Held by emergency brand kill switch." }
+                                    ? { ...j, status: "HELD", holdReason: activeHoldReason }
                                     : j
                                 )
                               );
-                              return `Brand kill switch ENABLED for ${activeBrand.name} (${res.heldCount ?? 0} queued job(s) held immediately).`;
+                              return `Brand kill switch ENABLED for ${activeBrand.name} — reason: "${activeReason}" (${res.heldCount ?? 0} queued job(s) held immediately).`;
                             }
-                            setBrandPolicy((prev: any) => (prev ? { ...prev, killSwitchActive: false } : prev));
+                            setBrandPolicy((prev: any) =>
+                              prev ? { ...prev, killSwitchActive: false, killSwitchReason: null } : prev
+                            );
                             if ((res.unheldCount ?? 0) > 0) {
                               setJobs((prev) =>
                                 prev.map((j) =>
@@ -580,22 +589,30 @@ export default function AutomationPage() {
                         onClick={() =>
                           runAction("tenant-kill", async () => {
                             const next = !tenantState?.killSwitchActive;
+                            const trimmedReason = killReason.trim();
+                            const sentReason = trimmedReason || (next ? "Tenant-wide pause" : "Resumed");
                             const res = await apiRequest<any>(`/tenant/kill-switch`, {
                               method: "POST",
-                              body: { active: next, reason: killReason || (next ? "Tenant-wide pause" : "Resumed") },
+                              body: { active: next, reason: sentReason },
                             });
                             if (next) {
-                              setTenantState((prev: any) => (prev ? { ...prev, killSwitchActive: true } : prev));
+                              const activeReason = res?.reason || res?.tenant?.killSwitchReason || sentReason;
+                              const activeHoldReason = res?.holdReason || `Held by tenant-wide emergency kill switch: ${activeReason}`;
+                              setTenantState((prev: any) =>
+                                prev ? { ...prev, killSwitchActive: true, killSwitchReason: activeReason } : prev
+                              );
                               setJobs((prev) =>
                                 prev.map((j) =>
                                   j.status === "QUEUED"
-                                    ? { ...j, status: "HELD", holdReason: "Held by tenant-wide emergency kill switch." }
+                                    ? { ...j, status: "HELD", holdReason: activeHoldReason }
                                     : j
                                 )
                               );
-                              return `Tenant-wide kill switch ENABLED (${res.heldCount ?? 0} queued job(s) held immediately).`;
+                              return `Tenant-wide kill switch ENABLED — reason: "${activeReason}" (${res.heldCount ?? 0} queued job(s) held immediately).`;
                             }
-                            setTenantState((prev: any) => (prev ? { ...prev, killSwitchActive: false } : prev));
+                            setTenantState((prev: any) =>
+                              prev ? { ...prev, killSwitchActive: false, killSwitchReason: null } : prev
+                            );
                             if ((res.unheldCount ?? 0) > 0) {
                               setJobs((prev) =>
                                 prev.map((j) =>
