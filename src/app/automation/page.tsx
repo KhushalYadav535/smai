@@ -67,6 +67,7 @@ export default function AutomationPage() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
   const [queueFeedback, setQueueFeedback] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
+  const queueRunCountRef = useRef(0);
   const [vaultFeedback, setVaultFeedback] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
   const [digestFeedback, setDigestFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
@@ -663,22 +664,30 @@ export default function AutomationPage() {
                       disabled={busyAction === "process-queue"}
                       onClick={() =>
                         runAction("process-queue", async () => {
-                          setQueueFeedback(null);
-                          const r = await apiRequest<any>("/publish-queue/process-now", {
-                            method: "POST",
-                            body: { brandId: activeBrand.id },
-                          });
-                          const s = r.summary || {};
-                          const checked = Number(s.checked ?? 0);
-                          const totalQueued = Number(s.totalQueued ?? 0);
-                          const totalHeld = Number(s.totalHeld ?? 0);
-                          const totalFailed = Number(s.totalFailed ?? 0);
-                          const msg =
-                            checked === 0
-                              ? `No due jobs to process (0 checked; ${totalQueued} queued for later, ${totalHeld} held, ${totalFailed} failed).`
-                              : `Processed ${checked} due job(s): ${s.published ?? 0} published, ${s.held ?? 0} newly held, ${s.retried ?? 0} retried, ${s.failed ?? 0} failed, ${s.skippedRateLimit ?? 0} rate-limited. Queue totals: ${totalQueued} queued, ${totalHeld} held, ${totalFailed} failed.`;
-                          setQueueFeedback({ kind: "ok", text: msg });
-                          return msg;
+                          // Z171: Always stamp every Process Queue click with run # and local timestamp so repeat clicks visibly refresh.
+                          const runNum = ++queueRunCountRef.current;
+                          const at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+                          try {
+                            const r = await apiRequest<any>("/publish-queue/process-now", {
+                              method: "POST",
+                              body: { brandId: activeBrand.id },
+                            });
+                            const s = r.summary || {};
+                            const checked = Number(s.checked ?? 0);
+                            const totalQueued = Number(s.totalQueued ?? 0);
+                            const totalHeld = Number(s.totalHeld ?? 0);
+                            const totalFailed = Number(s.totalFailed ?? 0);
+                            const msg =
+                              checked === 0
+                                ? `No due jobs to process (0 checked; ${totalQueued} queued for later, ${totalHeld} held, ${totalFailed} failed) · Run #${runNum} at ${at}.`
+                                : `Processed ${checked} due job(s): ${s.published ?? 0} published, ${s.held ?? 0} newly held, ${s.retried ?? 0} retried, ${s.failed ?? 0} failed, ${s.skippedRateLimit ?? 0} rate-limited. Queue totals: ${totalQueued} queued, ${totalHeld} held, ${totalFailed} failed · Run #${runNum} at ${at}.`;
+                            setQueueFeedback({ kind: "ok", text: msg });
+                            return msg;
+                          } catch (err: any) {
+                            const errMsg = `${err?.message || "Failed to process queue."} · Run #${runNum} at ${at}.`;
+                            setQueueFeedback({ kind: "err", text: errMsg });
+                            throw new Error(errMsg);
+                          }
                         })
                       }
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"

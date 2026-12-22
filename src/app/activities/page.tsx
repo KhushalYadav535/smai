@@ -71,7 +71,7 @@ interface SkillItem {
   description: string;
   ownerAgentCode: string;
   activeVersionNumber: number;
-  versions: Array<{ id: string; version: number; status: string; evalScore?: number; evalDetails?: Record<string, any> | null; instructions: string }>;
+  versions: Array<{ id: string; version: number; status: string; activatedAt?: string | null; evalScore?: number; evalDetails?: Record<string, any> | null; instructions: string }>;
 }
 
 interface ProposalItem {
@@ -1378,7 +1378,13 @@ export default function ActivitiesPage() {
                     <p className="text-xs text-slate-500 mt-0.5">{s.description}</p>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {s.versions.map((v) => (
+                    {s.versions.map((v) => {
+                      // Z174: Restore/Rollback is offered ONLY for previously approved/activated versions (or seeded v1 baseline).
+                      const canRestoreVersion =
+                        v.status === "ACTIVE" ||
+                        Boolean(v.activatedAt) ||
+                        (v.version === 1 && Boolean(v.evalDetails?.seededBaseline));
+                      return (
                       <div key={v.id} className="flex items-center gap-1">
                       <span
                         className={`text-[11px] px-2 py-1 rounded border ${
@@ -1393,8 +1399,11 @@ export default function ActivitiesPage() {
                           : typeof v.evalScore === "number"
                             ? ` · ${Math.round(v.evalScore * 100)}%`
                             : ""}
+                        {!canRestoreVersion && v.version !== s.activeVersionNumber
+                          ? ` · ${v.status === "REJECTED" ? "Rejected" : v.status === "APPROVED" ? "Unactivated" : "Draft"}`
+                          : ""}
                       </span>
-                        {v.version !== s.activeVersionNumber && (
+                        {v.version !== s.activeVersionNumber && canRestoreVersion && (
                           <button
                             onClick={() => rollbackSkill(s.id, v.version)}
                             disabled={Boolean(rollingBackKey)}
@@ -1420,7 +1429,8 @@ export default function ActivitiesPage() {
                           </button>
                         )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               ))}
