@@ -443,6 +443,7 @@ export default function BrandsPage() {
     const file = e.target.files?.[0];
     if (!file || !activeBrand || !activeBusiness) return;
     setUploadingDoc(true);
+    setBanner("");
     setError("");
     setDocUploadNotice(null);
     try {
@@ -464,11 +465,12 @@ export default function BrandsPage() {
       if (res.document) {
         setDocuments((prev) => [res.document!, ...prev.filter((d) => d.id !== res.document!.id)]);
       }
-      // Z140: Surface duplicate document detection explicitly both inline and in the top banner
+      // Z140 / Z179 / Z184 / Z190: Emit ONE single explicit inline notice per upload (no duplicate top banner + inline box).
       const msg = res.deduplicated
         ? res.message || `Duplicate document detected: "${res.document?.originalFilename || file.name}" already exists — reused existing record without creating a duplicate.`
         : res.message || `Uploaded "${file.name}" and extracted candidate facts for your confirmation.`;
-      setBanner(msg);
+      setBanner("");
+      setError("");
       setDocUploadNotice({ kind: res.deduplicated ? "dedupe" : "ok", message: msg });
       // Z179 / Z182: Clear upload spinner immediately once API resolves; refresh workspace counts non-blocking.
       setUploadingDoc(false);
@@ -477,7 +479,8 @@ export default function BrandsPage() {
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
       const msg = err?.message || "Document upload failed.";
-      setError(msg);
+      setBanner("");
+      setError("");
       setDocUploadNotice({ kind: "error", message: msg });
     } finally {
       setUploadingDoc(false);
@@ -492,6 +495,7 @@ export default function BrandsPage() {
     setIngestingUrl(true);
     setError("");
     setBanner("");
+    setDocUploadNotice(null);
     try {
       const res = await apiRequest<{ document?: KnowledgeDocument }>("/knowledge/documents", {
         method: "POST",
@@ -544,6 +548,8 @@ export default function BrandsPage() {
     if (!file) return;
     setReplacingDocId(docId);
     setError("");
+    setBanner("");
+    setDocUploadNotice(null);
     try {
       const fd = new FormData();
       fd.append("file", file);
@@ -1372,6 +1378,7 @@ export default function BrandsPage() {
               onClick={() => {
                 setBanner("");
                 setError("");
+                setDocUploadNotice(null);
                 setTab(t.id as any);
               }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${

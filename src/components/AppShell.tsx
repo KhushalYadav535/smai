@@ -193,16 +193,17 @@ export function AppShell({
       </nav>
 
       <div className="p-4 border-t border-slate-200 bg-slate-50/60 space-y-2.5">
-        <div
-          className="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800"
-          title="Every deliverable waits for your review before export or launch"
+        <Link
+          href="/automation"
+          className="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100/70 transition-colors cursor-pointer"
+          title="Every deliverable waits for your review before export or launch — click to manage autonomy & review settings"
         >
           <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
           <div className="text-[11px] leading-tight">
             <span className="font-semibold block">Human Review On</span>
-            <span className="text-emerald-700">You approve work before launch</span>
+            <span className="text-emerald-700">Manage autonomy &amp; approvals</span>
           </div>
-        </div>
+        </Link>
         <div className="flex items-center justify-between px-1">
           <div className="min-w-0">
             <div className="text-xs font-semibold text-slate-800 truncate">{user.name}</div>

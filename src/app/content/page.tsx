@@ -334,6 +334,7 @@ interface ContentVersion {
   hashtags: string[];
   creativeBrief?: string;
   rationale?: string;
+  qualityGateStatus?: string;
   qualityChecks: Array<{ check: string; status: string; detail: string }>;
   status: string;
 }
@@ -539,6 +540,19 @@ export default function ContentStudioPage() {
     activeVersion && ["APPROVED", "READY"].includes(activeVersion.status)
       ? activeVersion.version
       : latestApprovedVersion?.version ?? (activeItem && ["APPROVED", "READY"].includes(activeItem.status) ? activeItem.currentVersion : null);
+  const activeAssetQaWarnings = (activeItem?.assets || [])
+    .filter(
+      (a) =>
+        a.aiMetadata?.groundingStatus === "WARNING" ||
+        (Array.isArray(a.aiMetadata?.qaWarnings) && a.aiMetadata.qaWarnings.length > 0)
+    )
+    .map((a) => {
+      const warns =
+        Array.isArray(a.aiMetadata?.qaWarnings) && a.aiMetadata.qaWarnings.length > 0
+          ? a.aiMetadata.qaWarnings.join(" ")
+          : "Flagged by visual grounding QA check.";
+      return `${a.originalFilename}: ${warns}`;
+    });
 
   async function handleCreateContent(e: React.FormEvent) {
     e.preventDefault();
@@ -1528,7 +1542,23 @@ export default function ContentStudioPage() {
                     <h2 className="text-lg font-bold text-slate-900">{activeItem.topic}</h2>
                     <StatusBadge status={activeItem.origin || "AGENCY_GENERATED"} />
                     <StatusBadge status={activeVersion.status} />
+                    {(activeVersion.qualityGateStatus === "NEEDS_REVIEW" || activeAssetQaWarnings.length > 0) && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-semibold">
+                        QA: NEEDS REVIEW
+                      </span>
+                    )}
                   </div>
+                  {(activeVersion.qualityGateStatus === "NEEDS_REVIEW" || activeAssetQaWarnings.length > 0) && (
+                    <div
+                      role="alert"
+                      className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900"
+                    >
+                      <strong>QA Hold — NEEDS REVIEW:</strong>{" "}
+                      {activeAssetQaWarnings.length > 0
+                        ? `Approval and export are held due to AI visual QA warning(s) (${activeAssetQaWarnings.join(" | ")}). Replace the flagged asset or acknowledge the warning before approving/exporting.`
+                        : "This content version carries QA grounding warnings requiring human review before approval."}
+                    </div>
+                  )}
                   {activeItem.status === "NEEDS_REVIEW" && (
                     <div className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
                       <strong>Review Needed:</strong> {activeItem.needsReviewReason || "Upstream strategy, campaign, or calendar changed — review copy and resubmit."}
@@ -1715,9 +1745,11 @@ export default function ContentStudioPage() {
                     onClick={() => openExportPackage(exportableVersionNum)}
                     disabled={!exportableVersionNum}
                     title={
-                      exportableVersionNum
-                        ? `Export approved v${exportableVersionNum} ready package`
-                        : "Approve this content version in Approvals first to enable Export Ready Package"
+                      !exportableVersionNum
+                        ? "Approve this content version in Approvals first to enable Export Ready Package"
+                        : activeAssetQaWarnings.length > 0
+                        ? "Export held due to unresolved AI visual QA warning(s) — click to see details"
+                        : `Export approved v${exportableVersionNum} ready package`
                     }
                     className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold ${
                       exportableVersionNum

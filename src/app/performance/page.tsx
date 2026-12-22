@@ -253,7 +253,7 @@ export default function PerformancePage() {
       setImportOpen(false);
       resetImportForm();
       setBanner("Performance metrics imported and derived ratios computed where supported.");
-      await loadData();
+      await loadData(true);
     } catch (err: any) {
       setError(err?.message || "Failed to import metrics.");
     } finally {
@@ -271,7 +271,7 @@ export default function PerformancePage() {
     try {
       await apiRequest(`/brands/${activeBrand.id}/performance/insights`, { method: "POST" });
       setBanner("Performance Analyst generated new observed-fact insights.");
-      await loadData();
+      await loadData(true);
     } catch (err: any) {
       setError(err?.message || "Failed to generate insights.");
     } finally {
@@ -312,7 +312,7 @@ export default function PerformancePage() {
         },
       });
       setBanner("Pre-spend advertising simulation completed with transparent assumptions.");
-      await loadData();
+      await loadData(true);
     } catch (err: any) {
       setError(err?.message || "Failed to run ad simulation.");
     } finally {

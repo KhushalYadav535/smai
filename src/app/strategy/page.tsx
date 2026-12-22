@@ -38,6 +38,7 @@ interface StrategyVersion {
   assumptions: string[];
   risks: string[];
   priorities: string[];
+  qualityGateStatus?: string;
   qualityChecks: Array<{ check: string; status: string; detail: string }>;
   status: string;
   createdAt: string;
@@ -555,7 +556,33 @@ export default function StrategyPage() {
                     <h2 className="text-lg font-bold text-slate-900">{activeVersionTitle}</h2>
                     <StatusBadge status={activeStrategy.origin || "AGENCY_GENERATED"} />
                     <StatusBadge status={activeVersion.status} />
+                    {(activeVersion.qualityGateStatus === "NEEDS_REVIEW" ||
+                      activeVersion.qualityChecks?.some((qc) => qc.check === "grounding_hold")) && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-semibold">
+                        <AlertTriangle className="h-3 w-3 text-amber-700" />
+                        QA: NEEDS REVIEW
+                      </span>
+                    )}
                   </div>
+                  {(activeVersion.qualityGateStatus === "NEEDS_REVIEW" ||
+                    activeVersion.qualityChecks?.some((qc) => qc.check === "grounding_hold")) && (
+                    <div
+                      role="alert"
+                      className="mt-2.5 p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-900 flex items-start gap-2"
+                    >
+                      <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <strong className="font-semibold">QA Hold — NEEDS REVIEW: </strong>
+                        <span>
+                          {activeVersion.qualityChecks
+                            ?.filter((qc) => qc.check === "grounding_hold")
+                            .map((qc) => qc.detail)
+                            .join(" | ") ||
+                            "This strategy version has unverified grounding claims or citations and requires human review before activation."}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                   <div className="flex items-center gap-2 mt-2">
                     <span className="text-xs font-medium text-slate-500">Version:</span>
                     {[...activeStrategy.versions]
@@ -900,10 +927,12 @@ export default function StrategyPage() {
                     </div>
                   </div>
 
-                  {activeVersion.qualityChecks?.some((qc) => qc.check !== "version_title") && (
+                  {activeVersion.qualityChecks?.some(
+                    (qc) => qc.check !== "version_title" && qc.check !== "grounding_hold"
+                  ) && (
                     <div className="flex flex-wrap gap-2 pt-2">
                       {activeVersion.qualityChecks
-                        .filter((qc) => qc.check !== "version_title")
+                        .filter((qc) => qc.check !== "version_title" && qc.check !== "grounding_hold")
                         .map((qc, i) => {
                           const isWarn = qc.status === "WARN";
                           return (
