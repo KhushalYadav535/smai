@@ -672,7 +672,7 @@ export default function PerformancePage() {
                       <th className="px-4 py-3">Leads</th>
                       <th className="px-4 py-3">Spend</th>
                       <th className="px-4 py-3">CPL</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
+                      {!isViewer && <th className="px-4 py-3 text-right">Actions</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -687,16 +687,18 @@ export default function PerformancePage() {
                         <td className="px-4 py-3">{m.leads ?? "—"}</td>
                         <td className="px-4 py-3">{m.spend !== null && m.spend !== undefined ? `$${m.spend}` : "—"}</td>
                         <td className="px-4 py-3">{m.derivedCpl !== null && m.derivedCpl !== undefined ? `$${Number(m.derivedCpl).toFixed(2)}` : "—"}</td>
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            onClick={() => deleteMetric(m.id)}
-                            disabled={isDeleting(m.id)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[11px] font-semibold text-rose-700 disabled:opacity-50 cursor-pointer"
-                            title="Delete metric record"
-                          >
-                            <Trash2 className="h-3 w-3" /> Delete
-                          </button>
-                        </td>
+                        {!isViewer && (
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              onClick={() => deleteMetric(m.id)}
+                              disabled={isDeleting(m.id)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[11px] font-semibold text-rose-700 disabled:opacity-50 cursor-pointer"
+                              title="Delete metric record"
+                            >
+                              <Trash2 className="h-3 w-3" /> Delete
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -832,10 +834,11 @@ export default function PerformancePage() {
 
             <button
               type="submit"
-              disabled={simulating}
-              className="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
+              disabled={simulating || isViewer}
+              title={isViewer ? "Read-only access (VIEWER)" : undefined}
+              className="w-full py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {simulating ? "Simulating..." : "Run Ad Simulation"}
+              {isViewer ? "Read-Only (VIEWER)" : simulating ? "Simulating..." : "Run Ad Simulation"}
             </button>
           </form>
 
@@ -859,13 +862,15 @@ export default function PerformancePage() {
                     </div>
                     <div className="flex items-center gap-2">
                       <StatusBadge status={sim.confidence} />
-                      <button
-                        onClick={() => deleteSimulation(sim.id)}
-                        disabled={isDeleting(sim.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[11px] font-semibold text-rose-700 disabled:opacity-50 cursor-pointer"
-                      >
-                        <Trash2 className="h-3 w-3" /> Delete
-                      </button>
+                      {!isViewer && (
+                        <button
+                          onClick={() => deleteSimulation(sim.id)}
+                          disabled={isDeleting(sim.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[11px] font-semibold text-rose-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" /> Delete
+                        </button>
+                      )}
                     </div>
                   </div>
 

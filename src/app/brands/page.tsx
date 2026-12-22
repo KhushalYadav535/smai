@@ -1758,7 +1758,8 @@ export default function BrandsPage() {
                 <select
                   value={researchCategory}
                   onChange={(e) => setResearchCategory(e.target.value)}
-                  className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold"
+                  disabled={isViewer}
+                  className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
                 >
                   <option value="COMPETITOR">Competitor Research</option>
                   <option value="MARKET_INDUSTRY">Market / Industry</option>
@@ -1770,13 +1771,14 @@ export default function BrandsPage() {
                   required
                   value={researchQuery}
                   onChange={(e) => setResearchQuery(e.target.value)}
+                  disabled={isViewer}
                   placeholder="Ask a research question..."
-                  className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                  className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
                 />
                 <button
                   type="submit"
-                  disabled={executingResearch || currentUser?.role === "VIEWER"}
-                  title={currentUser?.role === "VIEWER" ? "Read-only access (VIEWER)" : undefined}
+                  disabled={executingResearch || isViewer}
+                  title={isViewer ? "Read-only access (VIEWER)" : undefined}
                   className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed"
                 >
                   {executingResearch && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -1786,8 +1788,9 @@ export default function BrandsPage() {
               <input
                 value={targetUrlsText}
                 onChange={(e) => setTargetUrlsText(e.target.value)}
+                disabled={isViewer}
                 placeholder="Optional target URLs (comma-separated, e.g. https://example.com)"
-                className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
+                className="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
               />
               {researchNotice && (
                 <div

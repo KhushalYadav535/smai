@@ -647,16 +647,19 @@ export default function AutomationPage() {
                       onClick={() =>
                         runAction("process-queue", async () => {
                           setQueueFeedback(null);
-                          const r = await apiRequest<any>("/publish-queue/process-now", { method: "POST" });
+                          const r = await apiRequest<any>("/publish-queue/process-now", {
+                            method: "POST",
+                            body: { brandId: activeBrand.id },
+                          });
                           const s = r.summary || {};
-                          const totalHeldNow = jobs.filter((j) => j.status === "HELD").length;
-                          const heldSuffix =
-                            totalHeldNow > 0 && (s.held ?? 0) === 0
-                              ? ` (${totalHeldNow} pre-existing HELD job(s) remain paused)`
-                              : totalHeldNow > (s.held ?? 0)
-                              ? ` (${totalHeldNow} total HELD in queue)`
-                              : "";
-                          const msg = `Checked ${s.checked ?? 0} due job(s): ${s.published ?? 0} published, ${s.held ?? 0} newly held, ${s.retried ?? 0} retried, ${s.failed ?? 0} failed, ${s.skippedRateLimit ?? 0} rate-limited.${heldSuffix}`;
+                          const checked = Number(s.checked ?? 0);
+                          const totalQueued = Number(s.totalQueued ?? 0);
+                          const totalHeld = Number(s.totalHeld ?? 0);
+                          const totalFailed = Number(s.totalFailed ?? 0);
+                          const msg =
+                            checked === 0
+                              ? `No due jobs to process (0 checked; ${totalQueued} queued for later, ${totalHeld} held, ${totalFailed} failed).`
+                              : `Processed ${checked} due job(s): ${s.published ?? 0} published, ${s.held ?? 0} newly held, ${s.retried ?? 0} retried, ${s.failed ?? 0} failed, ${s.skippedRateLimit ?? 0} rate-limited. Queue totals: ${totalQueued} queued, ${totalHeld} held, ${totalFailed} failed.`;
                           setQueueFeedback({ kind: "ok", text: msg });
                           return msg;
                         })

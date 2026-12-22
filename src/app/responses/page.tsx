@@ -342,14 +342,16 @@ export default function ResponsesPage() {
                       Suggested Brand Reply
                     </span>
                     <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => regenerateDraft(item.id)}
-                        disabled={redraftingId === item.id}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-indigo-700 disabled:opacity-50 cursor-pointer"
-                      >
-                        <RefreshCw className={`h-3.5 w-3.5 ${redraftingId === item.id ? "animate-spin" : ""}`} />
-                        {redraftingId === item.id ? "Redrafting..." : "Redraft"}
-                      </button>
+                      {!isViewer && (
+                        <button
+                          onClick={() => regenerateDraft(item.id)}
+                          disabled={redraftingId === item.id}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-indigo-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          <RefreshCw className={`h-3.5 w-3.5 ${redraftingId === item.id ? "animate-spin" : ""}`} />
+                          {redraftingId === item.id ? "Redrafting..." : "Redraft"}
+                        </button>
+                      )}
                       <button
                         onClick={() => copyReply(item.id, item.draftReply || "")}
                         className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 cursor-pointer"
@@ -408,27 +410,29 @@ export default function ResponsesPage() {
                           </div>
                         )
                       )}
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        <button
-                          onClick={() => {
-                            setEditingId(item.id);
-                            setReplyDraft(item.draftReply || "");
-                          }}
-                          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
-                        >
-                          Edit & Review
-                        </button>
-                        {!["EXPORTED", "ARCHIVED"].includes(item.status) && (
+                      {!isViewer && (
+                        <div className="flex flex-wrap gap-2 pt-1">
                           <button
-                            onClick={() => saveReview(item.id, "EXPORTED")}
-                            disabled={savingId === item.id}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                            onClick={() => {
+                              setEditingId(item.id);
+                              setReplyDraft(item.draftReply || "");
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
                           >
-                            {savingId === item.id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                            {savingId === item.id ? "Approving..." : "Approve for Manual Export"}
+                            Edit & Review
                           </button>
-                        )}
-                      </div>
+                          {!["EXPORTED", "ARCHIVED"].includes(item.status) && (
+                            <button
+                              onClick={() => saveReview(item.id, "EXPORTED")}
+                              disabled={savingId === item.id}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                            >
+                              {savingId === item.id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                              {savingId === item.id ? "Approving..." : "Approve for Manual Export"}
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </>
                   )}
                 </div>

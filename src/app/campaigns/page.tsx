@@ -665,7 +665,7 @@ export default function CampaignsPage() {
                       <Edit3 className="h-3.5 w-3.5" /> Edit Brief
                     </button>
                   )}
-                  {["IDEA", "BRIEF_DRAFT", "CHANGES_REQUESTED", "NEEDS_REVIEW"].includes(activeCampaign.status) && (
+                  {!isViewer && ["IDEA", "BRIEF_DRAFT", "CHANGES_REQUESTED", "NEEDS_REVIEW"].includes(activeCampaign.status) && (
                     <button
                       onClick={submitApproval}
                       disabled={submittingApproval}
@@ -675,7 +675,7 @@ export default function CampaignsPage() {
                       {submittingApproval ? "Submitting..." : "Submit Brief"}
                     </button>
                   )}
-                  {activeCampaign.status === "APPROVED" && (
+                  {!isViewer && activeCampaign.status === "APPROVED" && (
                     <button
                       onClick={() => handleStatusTransition("IN_PREPARATION")}
                       disabled={Boolean(updatingStatusTo)}
@@ -684,7 +684,7 @@ export default function CampaignsPage() {
                       {updatingStatusTo === "IN_PREPARATION" ? "Updating..." : "Move to In Preparation"}
                     </button>
                   )}
-                  {activeCampaign.status === "IN_PREPARATION" && (
+                  {!isViewer && activeCampaign.status === "IN_PREPARATION" && (
                     <button
                       onClick={() => handleStatusTransition("READY")}
                       disabled={Boolean(updatingStatusTo)}
@@ -693,7 +693,7 @@ export default function CampaignsPage() {
                       {updatingStatusTo === "READY" ? "Updating..." : "Mark Ready (Prepared)"}
                     </button>
                   )}
-                  {["IN_PREPARATION", "READY"].includes(activeCampaign.status) && (
+                  {!isViewer && ["IN_PREPARATION", "READY"].includes(activeCampaign.status) && (
                     <>
                       <button
                         onClick={() => handleStatusTransition("COMPLETED")}
@@ -711,7 +711,7 @@ export default function CampaignsPage() {
                       </button>
                     </>
                   )}
-                  {activeCampaign.status === "ON_HOLD" && (
+                  {!isViewer && activeCampaign.status === "ON_HOLD" && (
                     <button
                       onClick={() => handleStatusTransition("IN_PREPARATION")}
                       disabled={Boolean(updatingStatusTo)}
@@ -720,7 +720,7 @@ export default function CampaignsPage() {
                       {updatingStatusTo === "IN_PREPARATION" ? "Resuming..." : "Resume Preparation"}
                     </button>
                   )}
-                  {!["COMPLETED", "CANCELLED"].includes(activeCampaign.status) && (
+                  {!isViewer && !["COMPLETED", "CANCELLED"].includes(activeCampaign.status) && (
                     <button
                       type="button"
                       onClick={() => handleStatusTransition("CANCELLED")}
