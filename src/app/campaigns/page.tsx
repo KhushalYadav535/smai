@@ -894,7 +894,7 @@ export default function CampaignsPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
             onSubmit={handleCreate}
-            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden"
           >
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-lg font-bold text-slate-900">Plan New Campaign</h3>
@@ -999,7 +999,7 @@ export default function CampaignsPage() {
 
       {feedbackOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={submitCampaignFeedback} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+          <form onSubmit={submitCampaignFeedback} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-base font-bold text-slate-900">Campaign Feedback</h3>
             </div>

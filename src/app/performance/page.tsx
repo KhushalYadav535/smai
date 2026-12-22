@@ -103,24 +103,35 @@ export default function PerformancePage() {
   const [importOpen, setImportOpen] = useState(false);
   const [csvMode, setCsvMode] = useState(false);
   const [csvFilename, setCsvFilename] = useState("");
-  const [csvText, setCsvText] = useState(
-    "platform,label,impressions,reach,engagements,clicks,leads,spend\nLINKEDIN,Q2 Founder Post,12400,9800,480,310,18,0\nINSTAGRAM,Product Carousel,18500,14200,920,245,11,450"
-  );
-  const [manualRow, setManualRow] = useState({
+  const [csvText, setCsvText] = useState("");
+  const createEmptyManualRow = () => ({
     platform: "LINKEDIN",
     label: "",
     campaignId: "",
     periodStart: "",
     periodEnd: "",
-    impressions: "10000",
-    reach: "7500",
-    engagements: "420",
-    clicks: "210",
-    leads: "14",
-    spend: "350",
+    impressions: "",
+    reach: "",
+    engagements: "",
+    clicks: "",
+    leads: "",
+    spend: "",
   });
+  const [manualRow, setManualRow] = useState(createEmptyManualRow);
   const [importPeriodStart, setImportPeriodStart] = useState("");
   const [importPeriodEnd, setImportPeriodEnd] = useState("");
+  const resetImportForm = () => {
+    setCsvMode(false);
+    setCsvFilename("");
+    setCsvText("");
+    setManualRow(createEmptyManualRow());
+    setImportPeriodStart("");
+    setImportPeriodEnd("");
+  };
+  const openImportModal = () => {
+    resetImportForm();
+    setImportOpen(true);
+  };
   const [analyzing, setAnalyzing] = useState(false);
   const [importingMetrics, setImportingMetrics] = useState(false);
   const analyzingRef = useRef(false);
@@ -225,6 +236,12 @@ export default function PerformancePage() {
                 rows: [
                   {
                     ...manualRow,
+                    impressions: manualRow.impressions === "" ? 0 : Number(manualRow.impressions),
+                    reach: manualRow.reach === "" ? 0 : Number(manualRow.reach),
+                    engagements: manualRow.engagements === "" ? 0 : Number(manualRow.engagements),
+                    clicks: manualRow.clicks === "" ? 0 : Number(manualRow.clicks),
+                    leads: manualRow.leads === "" ? 0 : Number(manualRow.leads),
+                    spend: manualRow.spend === "" ? 0 : Number(manualRow.spend),
                     periodStart: effectiveStart || undefined,
                     periodEnd: effectiveEnd || undefined,
                     campaignId: manualRow.campaignId || undefined,
@@ -234,6 +251,7 @@ export default function PerformancePage() {
         },
       });
       setImportOpen(false);
+      resetImportForm();
       setBanner("Performance metrics imported and derived ratios computed where supported.");
       await loadData();
     } catch (err: any) {
@@ -408,7 +426,7 @@ export default function PerformancePage() {
         !isViewer ? (
           <div className="flex gap-2">
             <button
-              onClick={() => setImportOpen(true)}
+              onClick={openImportModal}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 cursor-pointer"
             >
               <FileSpreadsheet className="h-4 w-4" />
@@ -504,13 +522,15 @@ export default function PerformancePage() {
               <span>
                 <strong>No metrics imported yet:</strong> After recording live social posts in Content Studio, upload a CSV or enter manual post metrics here so reports stay grounded in real numbers.
               </span>
-              <button
-                type="button"
-                onClick={() => setImportOpen(true)}
-                className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-semibold cursor-pointer"
-              >
-                Import Metrics
-              </button>
+              {!isViewer && (
+                <button
+                  type="button"
+                  onClick={openImportModal}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-semibold cursor-pointer"
+                >
+                  Import Metrics
+                </button>
+              )}
             </div>
           )}
 
@@ -928,7 +948,7 @@ export default function PerformancePage() {
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
             onSubmit={handleImportMetrics}
-            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden"
           >
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0 bg-white">
               <h3 className="text-lg font-bold text-slate-900">Import Performance Metrics</h3>
@@ -965,8 +985,10 @@ export default function PerformancePage() {
                 </div>
                 <textarea
                   rows={6}
+                  required
                   value={csvText}
                   onChange={(e) => setCsvText(e.target.value)}
+                  placeholder={"platform,label,impressions,reach,engagements,clicks,leads,spend\nLINKEDIN,Post title,0,0,0,0,0,0"}
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-xs"
                 />
                 <div className="grid grid-cols-2 gap-3 text-xs">
@@ -1058,6 +1080,9 @@ export default function PerformancePage() {
                     <label className="block font-semibold mb-1">{label}</label>
                     <input
                       type="number"
+                      min="0"
+                      step={field === "spend" ? "any" : "1"}
+                      placeholder="0"
                       value={(manualRow as any)[field]}
                       onChange={(e) => setManualRow({ ...manualRow, [field]: e.target.value })}
                       className="w-full px-3 py-2 rounded-lg border border-slate-300"
@@ -1072,7 +1097,10 @@ export default function PerformancePage() {
               <button
                 type="button"
                 disabled={importingMetrics}
-                onClick={() => setImportOpen(false)}
+                onClick={() => {
+                  resetImportForm();
+                  setImportOpen(false);
+                }}
                 className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 disabled:opacity-50 cursor-pointer"
               >
                 Cancel

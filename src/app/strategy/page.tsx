@@ -757,18 +757,24 @@ export default function StrategyPage() {
                         <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                           Positioning
                         </h4>
-                        <button
-                          type="button"
-                          disabled={isPositioningPersistedInBrain || adoptingPositioning}
-                          onClick={adoptPositioningToBrain}
-                          className="text-[11px] font-semibold text-indigo-600 hover:underline disabled:text-emerald-700 disabled:no-underline disabled:cursor-default cursor-pointer"
-                        >
-                          {isPositioningPersistedInBrain
-                            ? "Adopted to Brain ✓"
-                            : adoptingPositioning
-                            ? "Adopting..."
-                            : "Adopt to Brand Brain"}
-                        </button>
+                        {!isViewer ? (
+                          <button
+                            type="button"
+                            disabled={isPositioningPersistedInBrain || adoptingPositioning}
+                            onClick={adoptPositioningToBrain}
+                            className="text-[11px] font-semibold text-indigo-600 hover:underline disabled:text-emerald-700 disabled:no-underline disabled:cursor-default cursor-pointer"
+                          >
+                            {isPositioningPersistedInBrain
+                              ? "Adopted to Brain ✓"
+                              : adoptingPositioning
+                              ? "Adopting..."
+                              : "Adopt to Brand Brain"}
+                          </button>
+                        ) : isPositioningPersistedInBrain ? (
+                          <span className="text-[11px] font-semibold text-emerald-700">
+                            Adopted to Brain ✓
+                          </span>
+                        ) : null}
                       </div>
                       <p className="text-slate-800">{activeVersion.positioning}</p>
                     </div>
@@ -854,22 +860,28 @@ export default function StrategyPage() {
                           return (
                             <li key={i} className="flex items-center justify-between gap-2">
                               <span>• Assumption: {a}</span>
-                              <button
-                                type="button"
-                                disabled={confirmed || confirmingAssumptionKey === aKey}
-                                onClick={() => confirmAssumptionToBrain(i)}
-                                className={`shrink-0 px-2 py-0.5 rounded border text-[10px] font-semibold ${
-                                  confirmed
-                                    ? "border-emerald-300 bg-emerald-50 text-emerald-800 cursor-default"
-                                    : "border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 cursor-pointer disabled:opacity-60"
-                                }`}
-                              >
-                                {confirmed
-                                  ? "Confirmed ✓"
-                                  : confirmingAssumptionKey === aKey
-                                  ? "Confirming..."
-                                  : "Confirm to Brain"}
-                              </button>
+                              {!isViewer ? (
+                                <button
+                                  type="button"
+                                  disabled={confirmed || confirmingAssumptionKey === aKey}
+                                  onClick={() => confirmAssumptionToBrain(i)}
+                                  className={`shrink-0 px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                                    confirmed
+                                      ? "border-emerald-300 bg-emerald-50 text-emerald-800 cursor-default"
+                                      : "border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 cursor-pointer disabled:opacity-60"
+                                  }`}
+                                >
+                                  {confirmed
+                                    ? "Confirmed ✓"
+                                    : confirmingAssumptionKey === aKey
+                                    ? "Confirming..."
+                                    : "Confirm to Brain"}
+                                </button>
+                              ) : confirmed ? (
+                                <span className="shrink-0 px-2 py-0.5 rounded border border-emerald-300 bg-emerald-50 text-emerald-800 text-[10px] font-semibold">
+                                  Confirmed ✓
+                                </span>
+                              ) : null}
                             </li>
                           );
                         })}
@@ -918,7 +930,7 @@ export default function StrategyPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
             onSubmit={handleGenerateAi}
-            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden"
           >
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-lg font-bold text-slate-900">Generate Marketing Strategy</h3>
@@ -981,7 +993,7 @@ export default function StrategyPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
             onSubmit={submitFeedback}
-            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden"
           >
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-base font-bold text-slate-900">Strategy Feedback</h3>

@@ -200,23 +200,57 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
   const previewSrc = resolveAssetPreviewSrc(asset);
   const directUrl = resolveAssetUrl(asset.signedUrl || "");
 
+  const syncDecodedState = useCallback((el: HTMLImageElement | null) => {
+    imgRef.current = el;
+    if (!el) return;
+    if (el.complete) {
+      setImgState(el.naturalWidth > 0 ? "loaded" : "error");
+    } else if (typeof el.decode === "function") {
+      el.decode()
+        .then(() => {
+          if (imgRef.current === el) setImgState("loaded");
+        })
+        .catch(() => {
+          if (imgRef.current === el && el.complete && el.naturalWidth === 0) {
+            setImgState("error");
+          }
+        });
+    }
+  }, []);
+
   useEffect(() => {
-    // Z131: Decode cached images immediately and fail over to explicit error state after 10s (never spin forever).
-    if (imgRef.current && imgRef.current.complete) {
-      setImgState(imgRef.current.naturalWidth > 0 ? "loaded" : "error");
+    // Z131 / Z156: Key on resolved previewSrc and clear loading text immediately once cached/decoded.
+    const el = imgRef.current;
+    if (el && el.complete) {
+      setImgState(el.naturalWidth > 0 ? "loaded" : "error");
       return;
     }
     setImgState("loading");
+    let cancelled = false;
+    if (el && typeof el.decode === "function") {
+      el.decode()
+        .then(() => {
+          if (!cancelled) setImgState("loaded");
+        })
+        .catch(() => {
+          if (!cancelled && el.complete && el.naturalWidth === 0) {
+            setImgState("error");
+          }
+        });
+    }
     const timer = setTimeout(() => {
       setImgState((curr) => (curr === "loading" ? "error" : curr));
     }, 10000);
-    return () => clearTimeout(timer);
-  }, [asset.id, asset.signedUrl]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [previewSrc]);
 
   return (
     <div className={`${heightClass} relative w-full shrink-0 bg-slate-100 flex items-center justify-center overflow-hidden`}>
       {imgState === "loading" && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-slate-100 text-slate-400 animate-pulse">
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-slate-100 text-slate-400 animate-pulse">
           <Loader2 className="h-4 w-4 animate-spin" />
           <span className="text-[10px] font-medium">Loading preview...</span>
         </div>
@@ -240,8 +274,8 @@ function AssetThumbnail({ asset, heightClass = "h-44" }: { asset: CreativeAsset;
         </div>
       ) : (
         <img
-          ref={imgRef}
-          key={`${asset.id}:${asset.signedUrl || ""}`}
+          ref={syncDecodedState}
+          key={`${asset.id}:${previewSrc}`}
           src={previewSrc}
           loading="eager"
           onLoad={() => setImgState("loaded")}
@@ -1934,7 +1968,7 @@ export default function ContentStudioPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
             onSubmit={handleCreateContent}
-            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden"
           >
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-lg font-bold text-slate-900">Generate Multi-Platform Content</h3>
@@ -2111,7 +2145,7 @@ export default function ContentStudioPage() {
           onClick={() => setExportPreview(null)}
         >
           <div
-            className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0 bg-white">
@@ -2178,7 +2212,7 @@ export default function ContentStudioPage() {
       {/* Existing Creative Asset Picker Modal (Z4) */}
       {assetPickerOpen && activeItem && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0 bg-white">
               <h3 className="text-base font-bold text-slate-900 truncate">Attach Brand Asset to "{activeItem.topic}"</h3>
               <button
@@ -2224,7 +2258,7 @@ export default function ContentStudioPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
             onSubmit={submitRecordPosted}
-            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden text-xs"
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden text-xs"
           >
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-base font-bold text-slate-900">Record What Was Posted</h3>
@@ -2345,7 +2379,7 @@ export default function ContentStudioPage() {
                 setSavingSlot(false);
               }
             }}
-            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden text-xs"
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden text-xs"
           >
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-base font-bold text-slate-900">Edit Content Plan Slot</h3>

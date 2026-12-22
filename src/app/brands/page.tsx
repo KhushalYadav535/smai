@@ -70,6 +70,7 @@ interface ResearchPermission {
 
 export default function BrandsPage() {
   const { user: currentUser, tenant, businesses, activeBusiness, activeBrand, selectBrand, refreshWorkspace, updateTenantInfo, patchBusinessLocal, patchBrandLocal, addBusinessLocal, addBrandLocal, removeBusinessLocal, removeBrandLocal } = useWorkspace();
+  const isViewer = currentUser?.role === "VIEWER";
   const [tab, setTab] = useState<"brain" | "knowledge" | "permissions" | "org" | "team">("brain");
   const [facts, setFacts] = useState<BrainFact[]>([]);
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
@@ -1345,7 +1346,7 @@ export default function BrandsPage() {
                     Minimum verified inputs required before your AI Agency Manager starts each stage.
                   </p>
                 </div>
-                {readiness.pendingConfirmationCount > 0 && (
+                {readiness.pendingConfirmationCount > 0 && !isViewer && (
                   <button
                     type="button"
                     onClick={confirmAllPendingFacts}
@@ -1387,26 +1388,28 @@ export default function BrandsPage() {
                 silently overwritten.
               </p>
             </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              {facts.some((f) => f.provenance === "PENDING_CONFIRMATION") && (
+            {!isViewer && (
+              <div className="flex items-center gap-2 flex-wrap">
+                {facts.some((f) => f.provenance === "PENDING_CONFIRMATION") && (
+                  <button
+                    type="button"
+                    onClick={confirmAllPendingFacts}
+                    disabled={confirmingPending}
+                    className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                  >
+                    {confirmingPending
+                      ? "Confirming..."
+                      : `Confirm All Pending (${facts.filter((f) => f.provenance === "PENDING_CONFIRMATION").length})`}
+                  </button>
+                )}
                 <button
-                  type="button"
-                  onClick={confirmAllPendingFacts}
-                  disabled={confirmingPending}
-                  className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                  onClick={() => setFactOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
                 >
-                  {confirmingPending
-                    ? "Confirming..."
-                    : `Confirm All Pending (${facts.filter((f) => f.provenance === "PENDING_CONFIRMATION").length})`}
+                  <Plus className="h-3.5 w-3.5" /> Add Confirmed Fact
                 </button>
-              )}
-              <button
-                onClick={() => setFactOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" /> Add Confirmed Fact
-              </button>
-            </div>
+              </div>
+            )}
           </div>
 
           <div className="space-y-3">
@@ -1429,23 +1432,27 @@ export default function BrandsPage() {
                     >
                       <History className="h-3 w-3" /> History
                     </button>
-                    <button
-                      onClick={() => {
-                        setEditingFact(f);
-                        setEditFactForm({ title: f.title, value: f.value, category: f.category });
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-[11px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-                    >
-                      <Edit3 className="h-3 w-3" /> Edit
-                    </button>
-                    <button
-                      onClick={() => deleteFact(f.id)}
-                      disabled={isDeleting(f.id)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
-                      title="Delete Fact"
-                    >
-                      <Trash2 className="h-3 w-3" /> Delete
-                    </button>
+                    {!isViewer && (
+                      <>
+                        <button
+                          onClick={() => {
+                            setEditingFact(f);
+                            setEditFactForm({ title: f.title, value: f.value, category: f.category });
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-[11px] font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          <Edit3 className="h-3 w-3" /> Edit
+                        </button>
+                        <button
+                          onClick={() => deleteFact(f.id)}
+                          disabled={isDeleting(f.id)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                          title="Delete Fact"
+                        >
+                          <Trash2 className="h-3 w-3" /> Delete
+                        </button>
+                      </>
+                    )}
                     <StatusBadge status={f.origin || "CLIENT_SUPPLIED"} />
                     {f.needsReview && <StatusBadge status="NEEDS_REVIEW" />}
                     <StatusBadge status={f.provenance} />
@@ -1467,32 +1474,38 @@ export default function BrandsPage() {
                     <p className="text-amber-800">
                       Proposed conflicting value: <strong>"{f.conflictDetail.proposedValue}"</strong>
                     </p>
-                    <div className="flex flex-wrap gap-2 items-center">
-                      <button
-                        onClick={() => resolveConflict(f.id, "KEEP_EXISTING")}
-                        className="px-3 py-1 rounded-lg bg-white border border-amber-300 font-semibold text-amber-900 cursor-pointer"
-                      >
-                        Keep Existing Fact
-                      </button>
-                      <button
-                        onClick={() => resolveConflict(f.id, "ACCEPT_NEW")}
-                        className="px-3 py-1 rounded-lg bg-amber-600 text-white font-semibold cursor-pointer"
-                      >
-                        Accept Proposed Value
-                      </button>
-                      <input
-                        value={conflictEdits[f.id] ?? f.value}
-                        onChange={(e) => setConflictEdits({ ...conflictEdits, [f.id]: e.target.value })}
-                        placeholder="Custom resolved value..."
-                        className="px-2.5 py-1 rounded-lg border border-amber-300 bg-white text-slate-800 flex-1 min-w-[160px]"
-                      />
-                      <button
-                        onClick={() => resolveConflict(f.id, "EDIT")}
-                        className="px-3 py-1 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer"
-                      >
-                        Save Custom Resolution
-                      </button>
-                    </div>
+                    {isViewer ? (
+                      <div className="text-[11px] font-medium text-amber-900">
+                        Read-only access (VIEWER): Conflict resolution requires an operator role.
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-2 items-center">
+                        <button
+                          onClick={() => resolveConflict(f.id, "KEEP_EXISTING")}
+                          className="px-3 py-1 rounded-lg bg-white border border-amber-300 font-semibold text-amber-900 cursor-pointer"
+                        >
+                          Keep Existing Fact
+                        </button>
+                        <button
+                          onClick={() => resolveConflict(f.id, "ACCEPT_NEW")}
+                          className="px-3 py-1 rounded-lg bg-amber-600 text-white font-semibold cursor-pointer"
+                        >
+                          Accept Proposed Value
+                        </button>
+                        <input
+                          value={conflictEdits[f.id] ?? f.value}
+                          onChange={(e) => setConflictEdits({ ...conflictEdits, [f.id]: e.target.value })}
+                          placeholder="Custom resolved value..."
+                          className="px-2.5 py-1 rounded-lg border border-amber-300 bg-white text-slate-800 flex-1 min-w-[160px]"
+                        />
+                        <button
+                          onClick={() => resolveConflict(f.id, "EDIT")}
+                          className="px-3 py-1 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer"
+                        >
+                          Save Custom Resolution
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1511,7 +1524,8 @@ export default function BrandsPage() {
             <select
               value={uploadOrigin}
               onChange={(e) => setUploadOrigin(e.target.value as any)}
-              className="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold text-slate-800"
+              disabled={isViewer}
+              className="px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold text-slate-800 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
             >
               <option value="CLIENT_SUPPLIED">My Brand Material (You uploaded)</option>
               <option value="THIRD_PARTY_REFERENCE">Third-Party / Competitor Reference</option>
@@ -1568,13 +1582,15 @@ export default function BrandsPage() {
                   required
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
+                  disabled={isViewer}
                   placeholder="https://example.com/about"
-                  className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                  className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs disabled:bg-slate-100 disabled:text-slate-400"
                 />
                 <button
                   type="submit"
-                  disabled={ingestingUrl}
-                  className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                  disabled={ingestingUrl || isViewer}
+                  title={isViewer ? "Read-only access (VIEWER)" : undefined}
+                  className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {ingestingUrl ? "Extracting..." : "Extract"}
                 </button>
@@ -1598,23 +1614,27 @@ export default function BrandsPage() {
                   <div className="flex items-center gap-2">
                     <StatusBadge status={doc.origin || "CLIENT_SUPPLIED"} />
                     <StatusBadge status={doc.extractionStatus} />
-                    <label className="inline-flex items-center gap-1 px-2 py-1 rounded border border-indigo-200 bg-indigo-50 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer">
-                      {replacingDocId === doc.id ? "Replacing..." : "Replace"}
-                      <input
-                        type="file"
-                        accept=".pdf,.txt,.md,.csv,.json"
-                        className="hidden"
-                        onChange={(e) => handleReplaceDoc(doc.id, e)}
-                        disabled={replacingDocId === doc.id}
-                      />
-                    </label>
-                    <button
-                      onClick={() => deleteDocument(doc.id)}
-                      disabled={isDeleting(doc.id)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
-                    >
-                      <Trash2 className="h-3 w-3" /> Delete
-                    </button>
+                    {!isViewer && (
+                      <>
+                        <label className="inline-flex items-center gap-1 px-2 py-1 rounded border border-indigo-200 bg-indigo-50 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer">
+                          {replacingDocId === doc.id ? "Replacing..." : "Replace"}
+                          <input
+                            type="file"
+                            accept=".pdf,.txt,.md,.csv,.json"
+                            className="hidden"
+                            onChange={(e) => handleReplaceDoc(doc.id, e)}
+                            disabled={replacingDocId === doc.id}
+                          />
+                        </label>
+                        <button
+                          onClick={() => deleteDocument(doc.id)}
+                          disabled={isDeleting(doc.id)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" /> Delete
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
                 {doc.errorMessage && (
@@ -1633,7 +1653,7 @@ export default function BrandsPage() {
                         </div>
                       ))}
                     </div>
-                    {doc.extractionStatus !== "CONFIRMED" && doc.origin !== "THIRD_PARTY_REFERENCE" && (
+                    {doc.extractionStatus !== "CONFIRMED" && doc.origin !== "THIRD_PARTY_REFERENCE" && !isViewer && (
                       <button
                         type="button"
                         disabled={confirmingDocId === doc.id}
@@ -1689,11 +1709,12 @@ export default function BrandsPage() {
                     <input
                       type="checkbox"
                       aria-label={label}
+                      disabled={isViewer}
                       checked={Boolean((permissions as any)[field])}
                       onChange={(e) =>
                         togglePermission(field as keyof ResearchPermission, e.target.checked)
                       }
-                      className="h-4 w-4 accent-indigo-600 mt-0.5 shrink-0 cursor-pointer"
+                      className="h-4 w-4 accent-indigo-600 mt-0.5 shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
                     />
                   </label>
                 ))}
@@ -1704,18 +1725,21 @@ export default function BrandsPage() {
                   <div className="flex gap-2">
                     <input
                       value={domainText}
+                      disabled={isViewer}
                       onChange={(e) => setDomainText(e.target.value)}
                       placeholder="example.com, techcrunch.com"
-                      className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300"
+                      className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 disabled:bg-slate-100 disabled:text-slate-500"
                     />
-                    <button
-                      type="button"
-                      onClick={saveDomains}
-                      disabled={savingDomains}
-                      className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold disabled:opacity-50 cursor-pointer"
-                    >
-                      {savingDomains ? "Saving..." : "Save Domains"}
-                    </button>
+                    {!isViewer && (
+                      <button
+                        type="button"
+                        onClick={saveDomains}
+                        disabled={savingDomains}
+                        className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold disabled:opacity-50 cursor-pointer"
+                      >
+                        {savingDomains ? "Saving..." : "Save Domains"}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1796,13 +1820,15 @@ export default function BrandsPage() {
                       <span className="font-bold text-slate-900">{job.question}</span>
                       <div className="flex items-center gap-2">
                         <StatusBadge status={job.status} />
-                        <button
-                          onClick={() => deleteResearchJob(job.id)}
-                          disabled={isDeleting(job.id)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
-                        >
-                          <Trash2 className="h-3 w-3" /> Delete
-                        </button>
+                        {!isViewer && (
+                          <button
+                            onClick={() => deleteResearchJob(job.id)}
+                            disabled={isDeleting(job.id)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" /> Delete
+                          </button>
+                        )}
                       </div>
                     </div>
                     {job.blockedReason && (
@@ -1841,22 +1867,24 @@ export default function BrandsPage() {
                     {biz.industry || "Business"} • {biz.geography || "Global"}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setEditBizTarget({ ...biz })}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-                  >
-                    <Edit3 className="h-3 w-3" /> Edit Business
-                  </button>
-                  <button
-                    onClick={() => deleteBusiness(biz)}
-                    disabled={businesses.length <= 1 || isDeleting(biz.id)}
-                    title={businesses.length <= 1 ? "Cannot delete the only active business" : `Delete ${biz.name}`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <Trash2 className="h-3 w-3" /> Delete Business
-                  </button>
-                </div>
+                {!isViewer && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setEditBizTarget({ ...biz })}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <Edit3 className="h-3 w-3" /> Edit Business
+                    </button>
+                    <button
+                      onClick={() => deleteBusiness(biz)}
+                      disabled={businesses.length <= 1 || isDeleting(biz.id)}
+                      title={businesses.length <= 1 ? "Cannot delete the only active business" : `Delete ${biz.name}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      <Trash2 className="h-3 w-3" /> Delete Business
+                    </button>
+                  </div>
+                )}
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {biz.brands.map((br: any) => (
@@ -1871,21 +1899,25 @@ export default function BrandsPage() {
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-sm text-slate-900">{br.name}</span>
                       <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => setEditBrandTarget({ ...br })}
-                          className="text-xs text-slate-500 hover:text-slate-900 cursor-pointer"
-                          title="Edit Brand"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          onClick={() => deleteBrand(br)}
-                          disabled={isDeleting(br.id)}
-                          className="text-xs text-rose-500 hover:text-rose-700 disabled:opacity-50 cursor-pointer"
-                          title="Delete Brand"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {!isViewer && (
+                          <>
+                            <button
+                              onClick={() => setEditBrandTarget({ ...br })}
+                              className="text-xs text-slate-500 hover:text-slate-900 cursor-pointer"
+                              title="Edit Brand"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              onClick={() => deleteBrand(br)}
+                              disabled={isDeleting(br.id)}
+                              className="text-xs text-rose-500 hover:text-rose-700 disabled:opacity-50 cursor-pointer"
+                              title="Delete Brand"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        )}
                         {activeBrand?.id === br.id ? (
                           <StatusBadge status="ACTIVE" />
                         ) : (
@@ -1918,24 +1950,26 @@ export default function BrandsPage() {
               <h3 className="text-sm font-bold text-slate-900">
                 Social Integrations — {activeBrand?.name}
               </h3>
-              <div className="flex flex-wrap gap-2">
-                {oauthStatus?.meta && (
-                  <button
-                    onClick={() => launchOAuthConnect("META")}
-                    className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-semibold cursor-pointer"
-                  >
-                    Connect via Meta OAuth
-                  </button>
-                )}
-                {oauthStatus?.linkedin && (
-                  <button
-                    onClick={() => launchOAuthConnect("LINKEDIN")}
-                    className="px-3 py-1.5 rounded-lg bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-                  >
-                    Connect via LinkedIn OAuth
-                  </button>
-                )}
-              </div>
+              {!isViewer && (
+                <div className="flex flex-wrap gap-2">
+                  {oauthStatus?.meta && (
+                    <button
+                      onClick={() => launchOAuthConnect("META")}
+                      className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Connect via Meta OAuth
+                    </button>
+                  )}
+                  {oauthStatus?.linkedin && (
+                    <button
+                      onClick={() => launchOAuthConnect("LINKEDIN")}
+                      className="px-3 py-1.5 rounded-lg bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Connect via LinkedIn OAuth
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             <div className="flex flex-wrap gap-2 text-xs">
               <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">
@@ -1946,38 +1980,40 @@ export default function BrandsPage() {
               </span>
             </div>
 
-            <form onSubmit={connectSocialAccount} className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
-              <select
-                value={socialForm.platform}
-                onChange={(e) => setSocialForm({ ...socialForm, platform: e.target.value })}
-                className="px-2.5 py-1.5 rounded-lg border border-slate-300"
-              >
-                {["LINKEDIN", "INSTAGRAM", "FACEBOOK", "X"].map((p) => (
-                  <option key={p} value={p}>{p}</option>
-                ))}
-              </select>
-              <input
-                required
-                placeholder="Display Name"
-                value={socialForm.displayName}
-                onChange={(e) => setSocialForm({ ...socialForm, displayName: e.target.value })}
-                className="px-2.5 py-1.5 rounded-lg border border-slate-300"
-              />
-              <input
-                required
-                placeholder="@handle"
-                value={socialForm.accountHandle}
-                onChange={(e) => setSocialForm({ ...socialForm, accountHandle: e.target.value })}
-                className="px-2.5 py-1.5 rounded-lg border border-slate-300"
-              />
-              <button
-                type="submit"
-                disabled={attachingSocial}
-                className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold disabled:opacity-50 cursor-pointer"
-              >
-                {attachingSocial ? "Attaching..." : "Attach Social Profile"}
-              </button>
-            </form>
+            {!isViewer && (
+              <form onSubmit={connectSocialAccount} className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+                <select
+                  value={socialForm.platform}
+                  onChange={(e) => setSocialForm({ ...socialForm, platform: e.target.value })}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300"
+                >
+                  {["LINKEDIN", "INSTAGRAM", "FACEBOOK", "X"].map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
+                </select>
+                <input
+                  required
+                  placeholder="Display Name"
+                  value={socialForm.displayName}
+                  onChange={(e) => setSocialForm({ ...socialForm, displayName: e.target.value })}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300"
+                />
+                <input
+                  required
+                  placeholder="@handle"
+                  value={socialForm.accountHandle}
+                  onChange={(e) => setSocialForm({ ...socialForm, accountHandle: e.target.value })}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300"
+                />
+                <button
+                  type="submit"
+                  disabled={attachingSocial}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {attachingSocial ? "Attaching..." : "Attach Social Profile"}
+                </button>
+              </form>
+            )}
 
             {socialAccounts.length === 0 ? (
               <p className="text-xs text-slate-500">
@@ -1991,13 +2027,15 @@ export default function BrandsPage() {
                       <span>{sa.platform}: {sa.displayName} ({sa.accountHandle})</span>
                       <div className="flex items-center gap-2">
                         <StatusBadge status={sa.status} />
-                        <button
-                          onClick={() => disconnectSocialAccount(sa.id)}
-                          className="p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
-                          title="Disconnect"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {!isViewer && (
+                          <button
+                            onClick={() => disconnectSocialAccount(sa.id)}
+                            className="p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                            title="Disconnect"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
@@ -2261,7 +2299,7 @@ export default function BrandsPage() {
       {/* Add Fact Modal */}
       {factOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={saveFact} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+          <form onSubmit={saveFact} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-base font-bold text-slate-900">Add Confirmed Brain Fact</h3>
             </div>
@@ -2340,7 +2378,7 @@ export default function BrandsPage() {
       {/* New Business Modal */}
       {newBizOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={createBusiness} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+          <form onSubmit={createBusiness} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-base font-bold text-slate-900">Create Business</h3>
             </div>
@@ -2397,7 +2435,7 @@ export default function BrandsPage() {
       {/* New Brand Modal */}
       {newBrandOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={createBrand} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+          <form onSubmit={createBrand} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-base font-bold text-slate-900">
                 Create Brand
@@ -2482,7 +2520,7 @@ export default function BrandsPage() {
       {/* Edit Fact Modal */}
       {editingFact && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={saveFactEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+          <form onSubmit={saveFactEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-base font-bold text-slate-900">Edit Brain Fact (v{editingFact.version} -&gt; v{editingFact.version + 1})</h3>
             </div>
@@ -2526,7 +2564,7 @@ export default function BrandsPage() {
       {/* Fact Version History Modal */}
       {historyFact && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 space-y-3 max-h-[80vh] overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 space-y-3 max-h-[80dvh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">Fact History — {historyFact.title}</h3>
               <button onClick={() => setHistoryFact(null)} className="text-xs font-semibold text-slate-500 cursor-pointer">Close</button>
@@ -2549,7 +2587,7 @@ export default function BrandsPage() {
       {/* Edit Business Modal */}
       {editBizTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={saveBusinessEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+          <form onSubmit={saveBusinessEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-base font-bold text-slate-900">Edit Business</h3>
             </div>
@@ -2584,7 +2622,7 @@ export default function BrandsPage() {
       {/* Edit Brand Modal */}
       {editBrandTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={saveBrandEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+          <form onSubmit={saveBrandEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-base font-bold text-slate-900">Edit Brand</h3>
             </div>
