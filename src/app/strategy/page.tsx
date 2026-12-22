@@ -54,7 +54,8 @@ interface StrategyRecord {
 }
 
 export default function StrategyPage() {
-  const { activeBrand, refreshWorkspace, adjustPendingApprovals } = useWorkspace();
+  const { activeBrand, user: currentUser, refreshWorkspace, adjustPendingApprovals } = useWorkspace();
+  const isViewer = currentUser?.role === "VIEWER";
   const [strategies, setStrategies] = useState<StrategyRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selectedIdRef = useRef<string | null>(null);
@@ -464,13 +465,19 @@ export default function StrategyPage() {
           >
             Refresh
           </button>
-          <button
-            onClick={() => setAiModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
-          >
-            <Sparkles className="h-4 w-4" />
-            Generate Strategy via AI
-          </button>
+          {!isViewer && (
+            <button
+              onClick={() => {
+                setAiObjective("");
+                setCreateNewVersionOnSelected(false);
+                setAiModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
+            >
+              <Sparkles className="h-4 w-4" />
+              Generate Strategy via AI
+            </button>
+          )}
         </div>
       }
     >
@@ -574,6 +581,7 @@ export default function StrategyPage() {
                   </div>
                 </div>
 
+                {!isViewer && (
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
                     onClick={startEditing}
@@ -620,6 +628,7 @@ export default function StrategyPage() {
                     {deletingId === activeStrategy.id ? "Deleting..." : "Delete"}
                   </button>
                 </div>
+                )}
               </div>
 
               {editing ? (

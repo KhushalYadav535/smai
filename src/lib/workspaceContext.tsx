@@ -369,13 +369,20 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    // Z148: Invalidate any in-flight /me refresh so it cannot restore user state and bounce back from /login.
+    mutationSeqRef.current += 1;
+    inFlightRefreshRef.current = null;
     setStoredToken(null);
     localStorage.removeItem("smm_active_business_id");
     localStorage.removeItem("smm_active_brand_id");
     setUser(null);
     setTenant(null);
     setBusinesses([]);
-    router.replace("/login");
+    if (typeof window !== "undefined") {
+      window.location.replace("/login");
+    } else {
+      router.replace("/login");
+    }
   }, [router]);
 
   const activeBusiness =

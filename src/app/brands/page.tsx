@@ -1246,23 +1246,25 @@ export default function BrandsPage() {
       title="Business & Brands"
       subtitle={`Manage isolated brand intelligence, document extraction, provenance, and research permissions for ${activeBrand?.name || "your brand"}.`}
       actions={
-        <div className="flex gap-2">
-          <button
-            onClick={() => setNewBizOpen(true)}
-            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" /> New Business
-          </button>
-          <button
-            onClick={() => {
-              setNewBrandBusinessId(activeBusiness?.id || businesses[0]?.id || "");
-              setNewBrandOpen(true);
-            }}
-            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" /> New Brand
-          </button>
-        </div>
+        currentUser?.role !== "VIEWER" ? (
+          <div className="flex gap-2">
+            <button
+              onClick={() => setNewBizOpen(true)}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" /> New Business
+            </button>
+            <button
+              onClick={() => {
+                setNewBrandBusinessId(activeBusiness?.id || businesses[0]?.id || "");
+                setNewBrandOpen(true);
+              }}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" /> New Brand
+            </button>
+          </div>
+        ) : undefined
       }
     >
       <div className="flex flex-wrap gap-2 mb-5 border-b border-slate-200 pb-3">
@@ -1521,7 +1523,11 @@ export default function BrandsPage() {
               <p className="text-xs text-slate-500">
                 Supports PDF, TXT, MD, CSV, and JSON. Extracted statements require confirmation before entering Brain.
               </p>
-              <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold cursor-pointer">
+              <label className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold ${
+                currentUser?.role === "VIEWER"
+                  ? "bg-slate-200 text-slate-400 cursor-not-allowed"
+                  : "bg-indigo-600 text-white cursor-pointer"
+              }`}>
                 {uploadingDoc ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
                 Upload File
                 <input
@@ -1529,7 +1535,7 @@ export default function BrandsPage() {
                   accept=".pdf,.txt,.md,.csv,.json"
                   className="hidden"
                   onChange={handleDocUpload}
-                  disabled={uploadingDoc}
+                  disabled={uploadingDoc || currentUser?.role === "VIEWER"}
                 />
               </label>
               {docUploadNotice && (
@@ -1745,8 +1751,9 @@ export default function BrandsPage() {
                 />
                 <button
                   type="submit"
-                  disabled={executingResearch}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
+                  disabled={executingResearch || currentUser?.role === "VIEWER"}
+                  title={currentUser?.role === "VIEWER" ? "Read-only access (VIEWER)" : undefined}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed"
                 >
                   {executingResearch && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   {executingResearch ? "Executing..." : "Execute"}

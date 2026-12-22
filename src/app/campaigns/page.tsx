@@ -40,7 +40,8 @@ interface CampaignRecord {
 }
 
 export default function CampaignsPage() {
-  const { activeBrand, refreshWorkspace, adjustPendingApprovals } = useWorkspace();
+  const { activeBrand, user: currentUser, refreshWorkspace, adjustPendingApprovals } = useWorkspace();
+  const isViewer = currentUser?.role === "VIEWER";
   const [campaigns, setCampaigns] = useState<CampaignRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selectedIdRef = useRef<string | null>(null);
@@ -498,20 +499,31 @@ export default function CampaignsPage() {
           >
             Refresh
           </button>
-          <button
-            onClick={() => {
-              const preferred =
-                activeBrand?.preferredChannels && activeBrand.preferredChannels.length > 0
-                  ? activeBrand.preferredChannels
-                  : ["LINKEDIN", "INSTAGRAM"];
-              setForm((prev) => ({ ...prev, channels: [...preferred] }));
-              setCreateOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            New Campaign
-          </button>
+          {!isViewer && (
+            <button
+              onClick={() => {
+                const preferred =
+                  activeBrand?.preferredChannels && activeBrand.preferredChannels.length > 0
+                    ? activeBrand.preferredChannels
+                    : ["LINKEDIN", "INSTAGRAM"];
+                // Z152: Reset create dialog fields cleanly on every open.
+                setForm({
+                  name: "",
+                  objective: "",
+                  audience: "",
+                  offerCta: "",
+                  channels: [...preferred],
+                  optionalBudget: "",
+                  generateWithAi: true,
+                });
+                setCreateOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              New Campaign
+            </button>
+          )}
         </div>
       }
     >
@@ -581,13 +593,15 @@ export default function CampaignsPage() {
             Let the Campaign Planner generate a structured brief, milestones, and launch content
             batch for {activeBrand?.name}.
           </p>
-          <button
-            onClick={() => setCreateOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 text-white text-sm font-semibold cursor-pointer"
-          >
-            <Sparkles className="h-4 w-4" />
-            Plan First Campaign
-          </button>
+          {!isViewer && (
+            <button
+              onClick={() => setCreateOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 text-white text-sm font-semibold cursor-pointer"
+            >
+              <Sparkles className="h-4 w-4" />
+              Plan First Campaign
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -643,7 +657,7 @@ export default function CampaignsPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  {!["COMPLETED", "CANCELLED"].includes(activeCampaign.status) && (
+                  {!isViewer && !["COMPLETED", "CANCELLED"].includes(activeCampaign.status) && (
                     <button
                       onClick={startEditingBrief}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
@@ -716,25 +730,29 @@ export default function CampaignsPage() {
                       {updatingStatusTo === "CANCELLED" ? "Cancelling..." : "Cancel Campaign"}
                     </button>
                   )}
-                  <button
-                    onClick={() => setFeedbackOpen(true)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-                  >
-                    <MessageSquarePlus className="h-3.5 w-3.5" /> Feedback
-                  </button>
+                  {!isViewer && (
+                    <button
+                      onClick={() => setFeedbackOpen(true)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                    >
+                      <MessageSquarePlus className="h-3.5 w-3.5" /> Feedback
+                    </button>
+                  )}
                   <Link
                     href="/content"
                     className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                   >
                     Open Content Studio
                   </Link>
-                  <button
-                    onClick={() => deleteCampaign(activeCampaign.id)}
-                    disabled={deletingId === activeCampaign.id}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-semibold text-rose-700 disabled:opacity-50 cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" /> Delete
-                  </button>
+                  {!isViewer && (
+                    <button
+                      onClick={() => deleteCampaign(activeCampaign.id)}
+                      disabled={deletingId === activeCampaign.id}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-semibold text-rose-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Delete
+                    </button>
+                  )}
                 </div>
               </div>
 

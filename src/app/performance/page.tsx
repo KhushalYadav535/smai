@@ -84,7 +84,8 @@ interface AdSimulation {
 }
 
 export default function PerformancePage() {
-  const { activeBrand } = useWorkspace();
+  const { activeBrand, user: currentUser } = useWorkspace();
+  const isViewer = currentUser?.role === "VIEWER";
   const [tab, setTab] = useState<"metrics" | "simulation">("metrics");
 
   useEffect(() => {
@@ -404,25 +405,27 @@ export default function PerformancePage() {
       title="Performance & Ad Simulation"
       subtitle="Analyze imported marketing metrics and run transparent pre-spend advertising cost simulations."
       actions={
-        <div className="flex gap-2">
-          <button
-            onClick={() => setImportOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 cursor-pointer"
-          >
-            <FileSpreadsheet className="h-4 w-4" />
-            Import Metrics / CSV
-          </button>
-          {metrics.length > 0 && (
+        !isViewer ? (
+          <div className="flex gap-2">
             <button
-              onClick={handleGenerateInsights}
-              disabled={analyzing}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
+              onClick={() => setImportOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 cursor-pointer"
             >
-              <Sparkles className="h-4 w-4" />
-              {analyzing ? "Analyzing..." : "Generate Analyst Insights"}
+              <FileSpreadsheet className="h-4 w-4" />
+              Import Metrics / CSV
             </button>
-          )}
-        </div>
+            {metrics.length > 0 && (
+              <button
+                onClick={handleGenerateInsights}
+                disabled={analyzing}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
+              >
+                <Sparkles className="h-4 w-4" />
+                {analyzing ? "Analyzing..." : "Generate Analyst Insights"}
+              </button>
+            )}
+          </div>
+        ) : undefined
       }
     >
       <div className="flex gap-2 mb-5 border-b border-slate-200 pb-3">

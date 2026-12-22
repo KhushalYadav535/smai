@@ -68,6 +68,7 @@ export default function AutomationPage() {
   const [banner, setBanner] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
   const [queueFeedback, setQueueFeedback] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
   const [vaultFeedback, setVaultFeedback] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
+  const [digestFeedback, setDigestFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   const [tenantState, setTenantState] = useState<any>(null);
   const [brandPolicy, setBrandPolicy] = useState<any>(null);
@@ -532,7 +533,21 @@ export default function AutomationPage() {
                               return `Brand kill switch ENABLED for ${activeBrand.name} (${res.heldCount ?? 0} queued job(s) held immediately).`;
                             }
                             setBrandPolicy((prev: any) => (prev ? { ...prev, killSwitchActive: false } : prev));
-                            return `Brand kill switch cleared for ${activeBrand.name}.`;
+                            if ((res.unheldCount ?? 0) > 0) {
+                              setJobs((prev) =>
+                                prev.map((j) =>
+                                  j.status === "HELD" && String(j.holdReason || "").startsWith("Held by emergency brand kill switch")
+                                    ? { ...j, status: "QUEUED", holdReason: null }
+                                    : j
+                                )
+                              );
+                            }
+                            const stillHeld = Number(res.stillHeldCount ?? 0);
+                            return `Brand kill switch cleared for ${activeBrand.name} — ${res.unheldCount ?? 0} job(s) un-held back to QUEUED${
+                              stillHeld > 0
+                                ? `; ${stillHeld} job(s) remain HELD (check hold reason and click Retry after resolving)`
+                                : ""
+                            }.`;
                           })
                         }
                         className={`w-full py-2 px-3 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50 ${
@@ -566,7 +581,21 @@ export default function AutomationPage() {
                               return `Tenant-wide kill switch ENABLED (${res.heldCount ?? 0} queued job(s) held immediately).`;
                             }
                             setTenantState((prev: any) => (prev ? { ...prev, killSwitchActive: false } : prev));
-                            return "Tenant-wide kill switch cleared.";
+                            if ((res.unheldCount ?? 0) > 0) {
+                              setJobs((prev) =>
+                                prev.map((j) =>
+                                  j.status === "HELD" && String(j.holdReason || "").startsWith("Held by tenant-wide emergency kill switch")
+                                    ? { ...j, status: "QUEUED", holdReason: null }
+                                    : j
+                                )
+                              );
+                            }
+                            const stillHeld = Number(res.stillHeldCount ?? 0);
+                            return `Tenant-wide kill switch cleared — ${res.unheldCount ?? 0} job(s) un-held back to QUEUED${
+                              stillHeld > 0
+                                ? `; ${stillHeld} job(s) remain HELD (check hold reason and click Retry after resolving)`
+                                : ""
+                            }.`;
                           })
                         }
                         className={`w-full py-2 px-3 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-50 ${
@@ -1135,19 +1164,48 @@ export default function AutomationPage() {
                         disabled={busyAction === "digest"}
                         onClick={() =>
                           runAction("digest", async () => {
-                            await apiRequest(`/brands/${activeBrand.id}/daily-digest/generate`, { method: "POST" });
-                            return "Generated today's Daily Digest snapshot.";
+                            setDigestFeedback(null);
+                            try {
+                              const res = await apiRequest<{ digest?: any }>(`/brands/${activeBrand.id}/daily-digest/generate`, {
+                                method: "POST",
+                              });
+                              if (res?.digest) {
+                                setDigests((prev) => [res.digest, ...prev.filter((d) => d.id !== res.digest.id)]);
+                                const msg = `Generated Daily Digest for ${res.digest.digestDate}: ${res.digest.summary}`;
+                                setDigestFeedback({ kind: "ok", text: msg });
+                                return msg;
+                              }
+                              const msg = "Daily Digest endpoint responded without a digest record — please refresh or check server logs.";
+                              setDigestFeedback({ kind: "err", text: msg });
+                              return { kind: "warn", text: msg };
+                            } catch (err: any) {
+                              const msg = err?.message || "Failed to generate Daily Digest.";
+                              setDigestFeedback({ kind: "err", text: msg });
+                              throw err;
+                            }
                           })
                         }
-                        className="px-2.5 py-1 rounded border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-[11px] font-semibold cursor-pointer"
+                        className="px-2.5 py-1 rounded border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                       >
-                        Generate Now
+                        {busyAction === "digest" ? "Generating..." : "Generate Now"}
                       </button>
                     )}
                   </div>
                   <div className="p-2.5 rounded-lg border border-indigo-100 bg-indigo-50/60 text-[11px] text-indigo-800 font-medium">
                     Live pending proposals: {proposals.filter((p) => p.status === "PROPOSED").length}
                   </div>
+                  {digestFeedback && (
+                    <div
+                      role={digestFeedback.kind === "err" ? "alert" : "status"}
+                      className={`p-2.5 rounded-lg border text-[11px] font-medium ${
+                        digestFeedback.kind === "ok"
+                          ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                          : "bg-rose-50 border-rose-200 text-rose-700"
+                      }`}
+                    >
+                      {digestFeedback.text}
+                    </div>
+                  )}
                   {digests.length === 0 ? (
                     <p className="text-xs text-slate-500">No digests generated yet for {activeBrand.name}.</p>
                   ) : (

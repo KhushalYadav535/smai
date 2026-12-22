@@ -35,7 +35,8 @@ interface Interaction {
 }
 
 export default function ResponsesPage() {
-  const { activeBrand } = useWorkspace();
+  const { activeBrand, user: currentUser } = useWorkspace();
+  const isViewer = currentUser?.role === "VIEWER";
   const [interactions, setInteractions] = useState<Interaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
@@ -219,13 +220,15 @@ export default function ResponsesPage() {
       title="Response Management"
       subtitle="Import or supply incoming comments and messages, classify intent & sentiment, and review AI-drafted replies."
       actions={
-        <button
-          onClick={() => setAddOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          Import / Supply Interaction
-        </button>
+        !isViewer ? (
+          <button
+            onClick={() => setAddOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            Import / Supply Interaction
+          </button>
+        ) : undefined
       }
     >
       <div className="mb-5 p-3.5 rounded-xl bg-sky-50 border border-sky-200 flex items-center gap-2.5 text-xs text-sky-900">
@@ -261,13 +264,15 @@ export default function ResponsesPage() {
             Supply a customer comment, DM, or mention for {activeBrand?.name} to test AI
             classification and brand-grounded reply drafting.
           </p>
-          <button
-            onClick={() => setAddOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 text-white text-sm font-semibold cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            Supply First Interaction
-          </button>
+          {!isViewer && (
+            <button
+              onClick={() => setAddOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 text-white text-sm font-semibold cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              Supply First Interaction
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-4">
@@ -289,13 +294,15 @@ export default function ResponsesPage() {
                 <div className="flex items-center gap-2">
                   <StatusBadge status={item.sentiment} />
                   <StatusBadge status={item.status} />
-                  <button
-                    onClick={() => deleteInteraction(item.id)}
-                    className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                    title="Delete interaction"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {!isViewer && (
+                    <button
+                      onClick={() => deleteInteraction(item.id)}
+                      className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                      title="Delete interaction"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
 
