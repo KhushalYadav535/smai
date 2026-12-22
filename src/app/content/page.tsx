@@ -856,6 +856,8 @@ export default function ContentStudioPage() {
 
   async function regenerateVariants() {
     if (!activeItem || regeneratingRef.current) return;
+    const prevStatus = activeItem.status;
+    const prevVer = activeItem.currentVersion;
     regeneratingRef.current = true;
     setRegeneratingVariants(true);
     setError("");
@@ -873,7 +875,19 @@ export default function ContentStudioPage() {
       );
       setItems((prev) => prev.map((i) => (i.id === res.contentItem.id ? res.contentItem : i)));
       setSelectedVer(res.contentItem.currentVersion);
-      setBanner(`Regenerated platform variants as v${res.contentItem.currentVersion}.`);
+      const nextVer = res.contentItem.currentVersion;
+      // Z146: Explain status transition to DRAFT whenever regenerating from APPROVED/READY/IN_REVIEW
+      if (["APPROVED", "READY"].includes(prevStatus)) {
+        setBanner(
+          `Regenerated platform variants as v${nextVer} (DRAFT) — approved v${prevVer} stays immutable and exportable until v${nextVer} is re-approved.`
+        );
+      } else if (prevStatus === "IN_REVIEW") {
+        setBanner(
+          `Regenerated platform variants as v${nextVer} (DRAFT) — pending review for v${prevVer} was withdrawn (superseded by v${nextVer}). Submit v${nextVer} when ready.`
+        );
+      } else {
+        setBanner(`Regenerated platform variants as v${nextVer} (DRAFT) — review and submit when ready.`);
+      }
     } catch (err: any) {
       setError(err?.message || "Variant regeneration failed.");
     } finally {
@@ -1493,6 +1507,7 @@ export default function ContentStudioPage() {
                   <button
                     onClick={regenerateVariants}
                     disabled={regeneratingVariants}
+                    title="Creates a new DRAFT version (v+1) without overwriting prior approved versions"
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold cursor-pointer"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
@@ -1807,12 +1822,23 @@ export default function ContentStudioPage() {
 
                   {/* Platform Variants */}
                   <div>
-                    <h3 className="text-xs font-bold uppercase text-slate-400 mb-2">
-                      Platform-Adapted Variants
-                    </h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <h3 className="text-xs font-bold uppercase text-slate-400">
+                        Platform-Adapted Variants
+                      </h3>
+                      <span className="text-[11px] text-slate-500">
+                        Copy, CTA, and hashtags below match Export JSON verbatim.
+                      </span>
+                    </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {(activeVersion.platformVariants || []).map((v, i) => {
                         const max = CHAR_LIMITS[v.platform] || 3000;
+                        const resolvedTileCta = v.cta || activeVersion.cta || "";
+                        const resolvedTileTags = Array.isArray(v.hashtags)
+                          ? v.hashtags
+                          : Array.isArray(activeVersion.hashtags)
+                          ? activeVersion.hashtags
+                          : [];
                         return (
                           <div
                             key={i}
@@ -1825,14 +1851,14 @@ export default function ContentStudioPage() {
                               </span>
                             </div>
                             <p className="text-xs text-slate-800 whitespace-pre-wrap">{v.copy}</p>
-                            {v.cta && (
-                              <div className="text-[11px] text-slate-700 font-medium">
-                                CTA: {v.cta}
+                            {resolvedTileCta && (
+                              <div className="text-[11px] text-slate-700 font-medium border-t border-slate-200/70 pt-1.5">
+                                CTA: {resolvedTileCta}
                               </div>
                             )}
-                            {v.hashtags?.length > 0 && (
+                            {activeItem.contentType !== "CAPTION_VARIANTS" && resolvedTileTags.length > 0 && (
                               <div className="text-[11px] text-indigo-600">
-                                {v.hashtags.join(" ")}
+                                {resolvedTileTags.join(" ")}
                               </div>
                             )}
                             {activeItem.contentType !== "CAPTION_VARIANTS" && v.formatTip && (
@@ -1874,9 +1900,12 @@ export default function ContentStudioPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
             onSubmit={handleCreateContent}
-            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 shadow-xl space-y-4"
+            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden"
           >
-            <h3 className="text-lg font-bold text-slate-900">Generate Multi-Platform Content</h3>
+            <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
+              <h3 className="text-lg font-bold text-slate-900">Generate Multi-Platform Content</h3>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
             {form.slotId && (
               <div className="text-[11px] px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800">
                 Linked Content Plan slot — topic preserved verbatim into draft and export.
@@ -2020,7 +2049,8 @@ export default function ContentStudioPage() {
               </div>
             )}
 
-            <div className="flex justify-end gap-2">
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
@@ -2114,18 +2144,18 @@ export default function ContentStudioPage() {
       {/* Existing Creative Asset Picker Modal (Z4) */}
       {assetPickerOpen && activeItem && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900">Attach Brand Asset to "{activeItem.topic}"</h3>
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0 bg-white">
+              <h3 className="text-base font-bold text-slate-900 truncate">Attach Brand Asset to "{activeItem.topic}"</h3>
               <button
                 type="button"
                 onClick={() => setAssetPickerOpen(false)}
-                className="px-3 py-1 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+                className="px-3 py-1 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer shrink-0"
               >
                 Close
               </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-96 overflow-y-auto">
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
               {assets.map((asset) => {
                 const alreadyAttached = (activeItem.assets || []).some(
                   (a) =>
@@ -2160,9 +2190,12 @@ export default function ContentStudioPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
             onSubmit={submitRecordPosted}
-            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 shadow-xl space-y-4 text-xs"
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden text-xs"
           >
-            <h3 className="text-base font-bold text-slate-900">Record What Was Posted</h3>
+            <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
+              <h3 className="text-base font-bold text-slate-900">Record What Was Posted</h3>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
             <p className="text-slate-500">
               Log the live channel and post link after manual publishing so monthly metrics checks stay accurate.
             </p>
@@ -2207,7 +2240,8 @@ export default function ContentStudioPage() {
                 className="w-full px-3 py-2 rounded-lg border border-slate-300"
               />
             </div>
-            <div className="flex justify-end gap-2">
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
               <button
                 type="button"
                 onClick={() => setRecordingPostItem(null)}
@@ -2277,9 +2311,12 @@ export default function ContentStudioPage() {
                 setSavingSlot(false);
               }
             }}
-            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4 text-xs"
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden text-xs"
           >
-            <h3 className="text-base font-bold text-slate-900">Edit Content Plan Slot</h3>
+            <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
+              <h3 className="text-base font-bold text-slate-900">Edit Content Plan Slot</h3>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Day / Slot</label>
@@ -2330,7 +2367,8 @@ export default function ContentStudioPage() {
                 />
               </div>
             </div>
-            <div className="flex justify-end gap-2">
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
               <button
                 type="button"
                 onClick={() => setEditingSlot(null)}

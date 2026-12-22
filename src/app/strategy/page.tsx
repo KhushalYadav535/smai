@@ -909,9 +909,12 @@ export default function StrategyPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
             onSubmit={handleGenerateAi}
-            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 shadow-xl space-y-4"
+            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden"
           >
-            <h3 className="text-lg font-bold text-slate-900">Generate Marketing Strategy</h3>
+            <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
+              <h3 className="text-lg font-bold text-slate-900">Generate Marketing Strategy</h3>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
             <p className="text-xs text-slate-500">
               Research Agent & Marketing Strategist will use confirmed Brain facts and permitted
               research for <strong>{activeBrand?.name}</strong>.
@@ -943,7 +946,8 @@ export default function StrategyPage() {
                 </span>
               </label>
             )}
-            <div className="flex justify-end gap-2">
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
               <button
                 type="button"
                 onClick={() => setAiModalOpen(false)}
@@ -968,9 +972,12 @@ export default function StrategyPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
             onSubmit={submitFeedback}
-            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 shadow-xl space-y-4"
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden"
           >
-            <h3 className="text-base font-bold text-slate-900">Strategy Feedback</h3>
+            <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
+              <h3 className="text-base font-bold text-slate-900">Strategy Feedback</h3>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Feedback Type</label>
               <select
@@ -994,7 +1001,8 @@ export default function StrategyPage() {
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
               />
             </div>
-            <div className="flex justify-end gap-2">
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
               <button
                 type="button"
                 disabled={submittingFeedback}

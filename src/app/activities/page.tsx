@@ -1567,11 +1567,14 @@ export default function ActivitiesPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
             onSubmit={handleApprovalDecision}
-            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 shadow-xl space-y-4"
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden"
           >
-            <h3 className="text-base font-bold text-slate-900">
-              Confirm Decision: {decisionModal.decision.replace(/_/g, " ")}
-            </h3>
+            <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
+              <h3 className="text-base font-bold text-slate-900">
+                Confirm Decision: {decisionModal.decision.replace(/_/g, " ")}
+              </h3>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
             <p className="text-xs text-slate-600">
               Applies strictly to <strong>{decisionModal.approval.title}</strong> (v
               {decisionModal.approval.objectVersion}).
@@ -1605,7 +1608,8 @@ export default function ActivitiesPage() {
                 </span>
               </label>
             )}
-            <div className="flex justify-end gap-2">
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
               <button
                 type="button"
                 onClick={() => {

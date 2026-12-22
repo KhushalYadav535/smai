@@ -876,9 +876,12 @@ export default function CampaignsPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
             onSubmit={handleCreate}
-            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 shadow-xl space-y-4"
+            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden"
           >
-            <h3 className="text-lg font-bold text-slate-900">Plan New Campaign</h3>
+            <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
+              <h3 className="text-lg font-bold text-slate-900">Plan New Campaign</h3>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Campaign Name (optional for AI)
@@ -954,7 +957,8 @@ export default function CampaignsPage() {
               />
               Generate full brief, milestones, and launch content batch via AI agents
             </label>
-            <div className="flex justify-end gap-2">
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
@@ -977,15 +981,19 @@ export default function CampaignsPage() {
 
       {feedbackOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={submitCampaignFeedback} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
-            <h3 className="text-base font-bold text-slate-900">Campaign Feedback</h3>
-            <select value={feedbackRating} onChange={(e) => setFeedbackRating(e.target.value as any)} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm">
-              <option value="POSITIVE">Positive</option>
-              <option value="CORRECTION">Correction</option>
-              <option value="NEGATIVE">Negative</option>
-            </select>
-            <textarea rows={3} required value={feedbackComment} onChange={(e) => setFeedbackComment(e.target.value)} placeholder="What should Campaign Planner improve?" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
-            <div className="flex justify-end gap-2">
+          <form onSubmit={submitCampaignFeedback} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
+              <h3 className="text-base font-bold text-slate-900">Campaign Feedback</h3>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
+              <select value={feedbackRating} onChange={(e) => setFeedbackRating(e.target.value as any)} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm">
+                <option value="POSITIVE">Positive</option>
+                <option value="CORRECTION">Correction</option>
+                <option value="NEGATIVE">Negative</option>
+              </select>
+              <textarea rows={3} required value={feedbackComment} onChange={(e) => setFeedbackComment(e.target.value)} placeholder="What should Campaign Planner improve?" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
               <button type="button" onClick={() => setFeedbackOpen(false)} disabled={submittingFeedback} className="px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-semibold disabled:opacity-50">Cancel</button>
               <button type="submit" disabled={submittingFeedback} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer">
                 {submittingFeedback && <Loader2 className="h-3.5 w-3.5 animate-spin" />}

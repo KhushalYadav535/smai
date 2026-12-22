@@ -48,6 +48,7 @@ interface BrainFact {
 interface KnowledgeDocument {
   id: string;
   title: string;
+  originalFilename?: string;
   origin?: string;
   version?: number;
   sourceType: string;
@@ -138,6 +139,10 @@ export default function BrandsPage() {
       return next;
     });
   const [executingResearch, setExecutingResearch] = useState(false);
+  const [docUploadNotice, setDocUploadNotice] = useState<{
+    kind: "ok" | "dedupe" | "error";
+    message: string;
+  } | null>(null);
   const [researchNotice, setResearchNotice] = useState<{
     kind: "ok" | "denied" | "error";
     message: string;
@@ -302,6 +307,7 @@ export default function BrandsPage() {
     setPermissions(null);
     setResearchJobs([]);
     setResearchNotice(null);
+    setDocUploadNotice(null);
     setSocialAccounts([]);
     setReadiness(null);
     setBrandMembers([]);
@@ -436,6 +442,7 @@ export default function BrandsPage() {
     if (!file || !activeBrand || !activeBusiness) return;
     setUploadingDoc(true);
     setError("");
+    setDocUploadNotice(null);
     try {
       const fd = new FormData();
       fd.append("file", file);
@@ -443,7 +450,11 @@ export default function BrandsPage() {
       fd.append("brandId", activeBrand.id);
       fd.append("title", file.name);
       fd.append("origin", uploadOrigin);
-      const res = await apiRequest<{ document?: KnowledgeDocument; deduplicated?: boolean }>("/knowledge/documents", {
+      const res = await apiRequest<{
+        document?: KnowledgeDocument;
+        deduplicated?: boolean;
+        message?: string;
+      }>("/knowledge/documents", {
         method: "POST",
         body: fd,
         isFormData: true,
@@ -451,14 +462,17 @@ export default function BrandsPage() {
       if (res.document) {
         setDocuments((prev) => [res.document!, ...prev.filter((d) => d.id !== res.document!.id)]);
       }
-      setBanner(
-        res.deduplicated
-          ? "Identical document already uploaded — reused existing record."
-          : `Uploaded "${file.name}" and extracted candidate facts for your confirmation.`
-      );
+      // Z140: Surface duplicate document detection explicitly both inline and in the top banner
+      const msg = res.deduplicated
+        ? res.message || `Duplicate document detected: "${res.document?.originalFilename || file.name}" already exists — reused existing record without creating a duplicate.`
+        : res.message || `Uploaded "${file.name}" and extracted candidate facts for your confirmation.`;
+      setBanner(msg);
+      setDocUploadNotice({ kind: res.deduplicated ? "dedupe" : "ok", message: msg });
       await loadBrandWorkspace(true);
     } catch (err: any) {
-      setError(err?.message || "Document upload failed.");
+      const msg = err?.message || "Document upload failed.";
+      setError(msg);
+      setDocUploadNotice({ kind: "error", message: msg });
     } finally {
       setUploadingDoc(false);
       e.target.value = "";
@@ -1518,6 +1532,20 @@ export default function BrandsPage() {
                   disabled={uploadingDoc}
                 />
               </label>
+              {docUploadNotice && (
+                <div
+                  role={docUploadNotice.kind === "error" ? "alert" : "status"}
+                  className={`p-2.5 rounded-lg border text-xs font-medium ${
+                    docUploadNotice.kind === "dedupe"
+                      ? "bg-amber-50 border-amber-200 text-amber-800"
+                      : docUploadNotice.kind === "error"
+                      ? "bg-rose-50 border-rose-200 text-rose-700"
+                      : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                  }`}
+                >
+                  {docUploadNotice.message}
+                </div>
+              )}
             </div>
 
             <form
@@ -2226,8 +2254,11 @@ export default function BrandsPage() {
       {/* Add Fact Modal */}
       {factOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={saveFact} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
-            <h3 className="text-base font-bold text-slate-900">Add Confirmed Brain Fact</h3>
+          <form onSubmit={saveFact} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
+              <h3 className="text-base font-bold text-slate-900">Add Confirmed Brain Fact</h3>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="block font-semibold mb-1">Scope</label>
@@ -2277,7 +2308,8 @@ export default function BrandsPage() {
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
               />
             </div>
-            <div className="flex justify-end gap-2">
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
               <button
                 type="button"
                 onClick={() => setFactOpen(false)}
@@ -2301,8 +2333,11 @@ export default function BrandsPage() {
       {/* New Business Modal */}
       {newBizOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={createBusiness} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
-            <h3 className="text-base font-bold text-slate-900">Create Business</h3>
+          <form onSubmit={createBusiness} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
+              <h3 className="text-base font-bold text-slate-900">Create Business</h3>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
             <input
               required
               placeholder="Business Name"
@@ -2329,7 +2364,8 @@ export default function BrandsPage() {
               onChange={(e) => setBizForm({ ...bizForm, description: e.target.value })}
               className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
             />
-            <div className="flex justify-end gap-2">
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
               <button
                 type="button"
                 disabled={creatingBusiness}
@@ -2354,10 +2390,13 @@ export default function BrandsPage() {
       {/* New Brand Modal */}
       {newBrandOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={createBrand} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
-            <h3 className="text-base font-bold text-slate-900">
-              Create Brand
-            </h3>
+          <form onSubmit={createBrand} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
+              <h3 className="text-base font-bold text-slate-900">
+                Create Brand
+              </h3>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
             {businesses.length > 0 && (
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2410,7 +2449,8 @@ export default function BrandsPage() {
               />
               Allow sharing parent business-level facts (brand facts remain strictly isolated)
             </label>
-            <div className="flex justify-end gap-2">
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
               <button
                 type="button"
                 disabled={creatingBrand}
@@ -2435,22 +2475,26 @@ export default function BrandsPage() {
       {/* Edit Fact Modal */}
       {editingFact && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={saveFactEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
-            <h3 className="text-base font-bold text-slate-900">Edit Brain Fact (v{editingFact.version} -&gt; v{editingFact.version + 1})</h3>
-            <input
-              required
-              value={editFactForm.title}
-              onChange={(e) => setEditFactForm({ ...editFactForm, title: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-            />
-            <textarea
-              rows={3}
-              required
-              value={editFactForm.value}
-              onChange={(e) => setEditFactForm({ ...editFactForm, value: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-            />
-            <div className="flex justify-end gap-2">
+          <form onSubmit={saveFactEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
+              <h3 className="text-base font-bold text-slate-900">Edit Brain Fact (v{editingFact.version} -&gt; v{editingFact.version + 1})</h3>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
+              <input
+                required
+                value={editFactForm.title}
+                onChange={(e) => setEditFactForm({ ...editFactForm, title: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+              <textarea
+                rows={3}
+                required
+                value={editFactForm.value}
+                onChange={(e) => setEditFactForm({ ...editFactForm, value: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              />
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
               <button
                 type="button"
                 disabled={savingFactEdit}
@@ -2498,13 +2542,17 @@ export default function BrandsPage() {
       {/* Edit Business Modal */}
       {editBizTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={saveBusinessEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-3">
-            <h3 className="text-base font-bold text-slate-900">Edit Business</h3>
-            <input required value={editBizTarget.name} onChange={(e) => setEditBizTarget({ ...editBizTarget, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
-            <input placeholder="Industry" value={editBizTarget.industry || ""} onChange={(e) => setEditBizTarget({ ...editBizTarget, industry: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
-            <input placeholder="Geography" value={editBizTarget.geography || ""} onChange={(e) => setEditBizTarget({ ...editBizTarget, geography: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
-            <textarea rows={2} placeholder="Description" value={editBizTarget.description || ""} onChange={(e) => setEditBizTarget({ ...editBizTarget, description: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
-            <div className="flex justify-end gap-2">
+          <form onSubmit={saveBusinessEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
+              <h3 className="text-base font-bold text-slate-900">Edit Business</h3>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-3">
+              <input required value={editBizTarget.name} onChange={(e) => setEditBizTarget({ ...editBizTarget, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+              <input placeholder="Industry" value={editBizTarget.industry || ""} onChange={(e) => setEditBizTarget({ ...editBizTarget, industry: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+              <input placeholder="Geography" value={editBizTarget.geography || ""} onChange={(e) => setEditBizTarget({ ...editBizTarget, geography: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+              <textarea rows={2} placeholder="Description" value={editBizTarget.description || ""} onChange={(e) => setEditBizTarget({ ...editBizTarget, description: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
               <button
                 type="button"
                 disabled={savingBizEdit}
@@ -2529,13 +2577,17 @@ export default function BrandsPage() {
       {/* Edit Brand Modal */}
       {editBrandTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={saveBrandEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-3">
-            <h3 className="text-base font-bold text-slate-900">Edit Brand</h3>
-            <input required value={editBrandTarget.name} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
-            <textarea rows={2} placeholder="Description" value={editBrandTarget.description || ""} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, description: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
-            <input placeholder="Tone of Voice" value={editBrandTarget.toneOfVoice || ""} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, toneOfVoice: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
-            <input placeholder="Positioning" value={editBrandTarget.positioning || ""} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, positioning: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
-            <div className="flex justify-end gap-2">
+          <form onSubmit={saveBrandEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
+              <h3 className="text-base font-bold text-slate-900">Edit Brand</h3>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-3">
+              <input required value={editBrandTarget.name} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+              <textarea rows={2} placeholder="Description" value={editBrandTarget.description || ""} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, description: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+              <input placeholder="Tone of Voice" value={editBrandTarget.toneOfVoice || ""} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, toneOfVoice: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+              <input placeholder="Positioning" value={editBrandTarget.positioning || ""} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, positioning: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
               <button
                 type="button"
                 disabled={savingBrandEdit}

@@ -925,9 +925,9 @@ export default function PerformancePage() {
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
             onSubmit={handleImportMetrics}
-            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-6 shadow-xl space-y-4"
+            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden"
           >
-            <div className="flex items-center justify-between">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between shrink-0 bg-white">
               <h3 className="text-lg font-bold text-slate-900">Import Performance Metrics</h3>
               <button
                 type="button"
@@ -937,6 +937,7 @@ export default function PerformancePage() {
                 Switch to {csvMode ? "Manual Row Entry" : "CSV Paste"}
               </button>
             </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
 
             {csvMode ? (
               <div className="space-y-3">
@@ -1063,7 +1064,8 @@ export default function PerformancePage() {
               </div>
             )}
 
-            <div className="flex justify-end gap-2">
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
               <button
                 type="button"
                 disabled={importingMetrics}
