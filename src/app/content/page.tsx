@@ -542,6 +542,9 @@ export default function ContentStudioPage() {
     activeVersion && ["APPROVED", "READY"].includes(activeVersion.status)
       ? activeVersion.version
       : latestApprovedVersion?.version ?? (activeItem && ["APPROVED", "READY"].includes(activeItem.status) ? activeItem.currentVersion : null);
+  const exportDisabledReason = !exportableVersionNum
+    ? "Approve a content version in Approvals first to enable export."
+    : "";
   const activeAssetQaWarnings = (activeItem?.assets || [])
     .filter(
       (a) =>
@@ -1824,27 +1827,32 @@ export default function ContentStudioPage() {
                       </button>
                     </>
                   )}
-                  <button
-                    onClick={() => openExportPackage(exportableVersionNum)}
-                    disabled={!exportableVersionNum}
-                    title={
-                      !exportableVersionNum
-                        ? "Approve this content version in Approvals first to enable Export Ready Package"
-                        : activeAssetQaWarnings.length > 0
-                        ? "Export held due to unresolved AI visual QA warning(s) — click to see details"
-                        : `Export approved v${exportableVersionNum} ready package`
-                    }
-                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                      exportableVersionNum
-                        ? "bg-teal-600 hover:bg-teal-700 text-white cursor-pointer"
-                        : "bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed"
-                    }`}
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    {exportableVersionNum && activeVersion && !["APPROVED", "READY"].includes(activeVersion.status)
-                      ? `Export Ready Package (v${exportableVersionNum})`
-                      : "Export Ready Package"}
-                  </button>
+                  <div className="inline-flex flex-col items-end gap-1">
+                    <button
+                      onClick={() => openExportPackage(exportableVersionNum)}
+                      disabled={!exportableVersionNum}
+                      aria-label={exportDisabledReason || "Export Ready Package"}
+                      title={
+                        exportDisabledReason ||
+                        (activeAssetQaWarnings.length > 0
+                          ? "Export held due to unresolved AI visual QA warning(s) — click to see details"
+                          : `Export approved v${exportableVersionNum} ready package`)
+                      }
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                        exportableVersionNum
+                          ? "bg-teal-600 hover:bg-teal-700 text-white cursor-pointer"
+                          : "bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed"
+                      }`}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      {exportableVersionNum && activeVersion && !["APPROVED", "READY"].includes(activeVersion.status)
+                        ? `Export Ready Package (v${exportableVersionNum})`
+                        : "Export Ready Package"}
+                    </button>
+                    {exportDisabledReason && (
+                      <span className="text-[10px] text-slate-500 font-medium">{exportDisabledReason}</span>
+                    )}
+                  </div>
                   <button
                     onClick={() => deleteContentItem(activeItem.id)}
                     disabled={isDeleting(activeItem.id)}
@@ -1855,17 +1863,29 @@ export default function ContentStudioPage() {
                 </div>
                 )}
                 {isViewer && (
-                  <button
-                    onClick={() => openExportPackage(exportableVersionNum)}
-                    disabled={!exportableVersionNum}
-                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                      exportableVersionNum
-                        ? "bg-teal-600 hover:bg-teal-700 text-white cursor-pointer"
-                        : "bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed"
-                    }`}
-                  >
-                    <Download className="h-3.5 w-3.5" /> Export Ready Package
-                  </button>
+                  <div className="inline-flex flex-col items-end gap-1">
+                    <button
+                      onClick={() => openExportPackage(exportableVersionNum)}
+                      disabled={!exportableVersionNum}
+                      aria-label={exportDisabledReason || "Export Ready Package"}
+                      title={
+                        exportDisabledReason ||
+                        (activeAssetQaWarnings.length > 0
+                          ? "Export held due to unresolved AI visual QA warning(s) — click to see details"
+                          : `Export approved v${exportableVersionNum} ready package`)
+                      }
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                        exportableVersionNum
+                          ? "bg-teal-600 hover:bg-teal-700 text-white cursor-pointer"
+                          : "bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed"
+                      }`}
+                    >
+                      <Download className="h-3.5 w-3.5" /> Export Ready Package
+                    </button>
+                    {exportDisabledReason && (
+                      <span className="text-[10px] text-slate-500 font-medium">{exportDisabledReason}</span>
+                    )}
+                  </div>
                 )}
               </div>
 

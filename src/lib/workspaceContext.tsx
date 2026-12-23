@@ -207,6 +207,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       return {
         ...prev,
         unreadNotifications: safeCount,
+        ...(safeCount === 0 ? { unreadNotificationsByBrand: {} } : {}),
       };
     });
   }, []);

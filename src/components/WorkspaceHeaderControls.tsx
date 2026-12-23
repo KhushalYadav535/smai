@@ -339,6 +339,7 @@ export function NotificationsPopover() {
   });
   const [notifLoadingMore, setNotifLoadingMore] = useState(false);
   const [markingRead, setMarkingRead] = useState(false);
+  const [serverUnreadAll, setServerUnreadAll] = useState<number | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -387,6 +388,7 @@ export function NotificationsPopover() {
             ? res.unreadCount
             : list.filter((n) => !n.isRead).length;
         if (notifScope === "all") {
+          setServerUnreadAll(serverUnread);
           setUnreadNotificationsCount(serverUnread, null);
         } else if (activeBrand?.id) {
           setUnreadNotificationsCount(serverUnread, activeBrand.id);
@@ -420,15 +422,26 @@ export function NotificationsPopover() {
       notifScope === "all" || !activeBrand?.id
         ? "?scope=all"
         : `?brandId=${encodeURIComponent(activeBrand.id)}`;
-    apiRequest<{ notifications: NotificationItem[]; unreadCount?: number }>(`/notifications${qs}`)
+    apiRequest<{
+      notifications: NotificationItem[];
+      unreadCount?: number;
+      totalCount?: number;
+      meta?: { total: number; hasMore: boolean; offset: number };
+    }>(`/notifications${qs}&limit=25&offset=0`)
       .then((res) => {
         if (Array.isArray(res.notifications)) {
           setNotifications(res.notifications);
+          setNotifMeta({
+            total: res.meta?.total ?? res.totalCount ?? res.notifications.length,
+            hasMore: Boolean(res.meta?.hasMore),
+            offset: res.notifications.length,
+          });
           const serverUnread =
             typeof res.unreadCount === "number"
               ? res.unreadCount
               : res.notifications.filter((n) => !n.isRead).length;
           if (notifScope === "all") {
+            setServerUnreadAll(serverUnread);
             setUnreadNotificationsCount(serverUnread, null);
           } else if (activeBrand?.id) {
             setUnreadNotificationsCount(serverUnread, activeBrand.id);
@@ -447,6 +460,9 @@ export function NotificationsPopover() {
       return prev.map((n) => (n.id === id ? { ...n, isRead: true } : n));
     });
     if (unreadDelta !== 0) {
+      if (notifScope === "all") {
+        setServerUnreadAll((prev) => Math.max(0, (prev ?? counts.unreadNotificationsAll) + unreadDelta));
+      }
       setUnreadNotificationsCount(
         Math.max(0, (notifScope === "all" ? counts.unreadNotificationsAll : counts.unreadNotifications) + unreadDelta),
         notifScope === "all" ? null : activeBrand?.id
@@ -464,6 +480,7 @@ export function NotificationsPopover() {
     if (markingRead || isViewer) return;
     setMarkingRead(true);
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    if (notifScope === "all") setServerUnreadAll(0);
     setUnreadNotificationsCount(0, notifScope === "all" ? null : activeBrand?.id);
     try {
       await apiRequest("/notifications/read-all", {
@@ -546,7 +563,7 @@ export function NotificationsPopover() {
                       : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
                   }`}
                 >
-                  All brands ({notifScope === "all" && !notifLoading ? notifications.filter((n) => !n.isRead).length : counts.unreadNotificationsAll} unread)
+                  All brands ({notifScope === "all" && serverUnreadAll !== null ? serverUnreadAll : counts.unreadNotificationsAll} unread)
                 </button>
               </div>
               {!notifLoading && (
@@ -623,7 +640,7 @@ export function NotificationsPopover() {
                     }}
                     className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 disabled:opacity-50 cursor-pointer"
                   >
-                    {notifLoadingMore ? "Loading..." : `Load more (${notifMeta.total - notifications.length} left)`}
+                    {notifLoadingMore ? "Loading" : `Load more (${notifMeta.total - notifications.length} left)`}
                   </button>
                 )}
               </div>

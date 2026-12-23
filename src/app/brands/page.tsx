@@ -182,6 +182,7 @@ export default function BrandsPage() {
   const [readiness, setReadiness] = useState<any | null>(null);
   const [uploadOrigin, setUploadOrigin] = useState<"CLIENT_SUPPLIED" | "THIRD_PARTY_REFERENCE">("CLIENT_SUPPLIED");
   const [replacingDocId, setReplacingDocId] = useState<string | null>(null);
+  const [replaceToast, setReplaceToast] = useState<string | null>(null);
   const [confirmingPending, setConfirmingPending] = useState(false);
   const [erasingBrandData, setErasingBrandData] = useState(false);
   const [purgingArchives, setPurgingArchives] = useState(false);
@@ -608,7 +609,11 @@ export default function BrandsPage() {
         body: fd,
         isFormData: true,
       });
-      setBanner(`Replaced document with "${file.name}" and flagged dependent items for review.`);
+      const msg = `Replaced document with "${file.name}" and flagged dependent items for review.`;
+      setBanner(msg);
+      setDocUploadNotice({ kind: "ok", message: msg });
+      setReplaceToast(msg);
+      setTimeout(() => setReplaceToast((cur) => (cur === msg ? null : cur)), 6500);
       await loadBrandWorkspace(true);
     } catch (err: any) {
       setError(err?.message || "Document replacement failed.");
@@ -2914,6 +2919,15 @@ export default function BrandsPage() {
               <h3 className="text-base font-bold text-slate-900">Edit Brand</h3>
             </div>
             <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Parent Business</label>
+                <div className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700">
+                  {businesses.find((b) => b.id === editBrandTarget.businessId)?.name || activeBusiness?.name || "Workspace Business"}
+                </div>
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Parent business is fixed after creation to preserve Brain fact isolation and audit history.
+                </p>
+              </div>
               <input required value={editBrandTarget.name} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
               <textarea rows={2} placeholder="Description" value={editBrandTarget.description || ""} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, description: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
               <input placeholder="Tone of Voice" value={editBrandTarget.toneOfVoice || ""} onChange={(e) => setEditBrandTarget({ ...editBrandTarget, toneOfVoice: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
@@ -2979,6 +2993,22 @@ export default function BrandsPage() {
         </div>
       )}
 
+      {replaceToast && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 max-w-sm rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900 shadow-lg flex items-start gap-2"
+        >
+          <span className="flex-1">{replaceToast}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setReplaceToast(null)}
+            className="text-emerald-700 hover:text-emerald-950 font-bold cursor-pointer"
+          >
+            ×
+          </button>
+        </div>
+      )}
       {purgeResult && (
         <div
           role="dialog"

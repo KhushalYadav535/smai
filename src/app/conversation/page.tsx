@@ -220,6 +220,12 @@ export default function ConversationPage() {
   const [listening, setListening] = useState(false);
   const [voiceNote, setVoiceNote] = useState("");
   const [error, setError] = useState("");
+  const [asyncToast, setAsyncToast] = useState<{
+    kind: "info" | "ok" | "error";
+    message: string;
+    linkHref?: string;
+    linkLabel?: string;
+  } | null>(null);
   const [apiCommit, setApiCommit] = useState<string | null>(null);
   const [confirmDeleteConv, setConfirmDeleteConv] = useState<{ id: string; title: string } | null>(null);
   const [deletingConv, setDeletingConv] = useState(false);
@@ -422,6 +428,17 @@ export default function ConversationPage() {
       const nextWfs = await loadMessages(activeConvId);
       const stillRunning = (nextWfs || []).some((w) => ["CREATED", "READY", "RUNNING"].includes(w.status));
       if (!stillRunning) {
+        if (!isTerminalMissingSummary) {
+          const finishedWf = (nextWfs || []).find((w) => w.id === targetWf.id);
+          if (finishedWf) {
+            setAsyncToast({
+              kind: finishedWf.status === "FAILED" ? "error" : "ok",
+              message: `Background workflow "${finishedWf.title}" is now ${finishedWf.status.replace(/_/g, " ")}.`,
+              linkHref: "/activities",
+              linkLabel: "Open Activities",
+            });
+          }
+        }
         refreshWorkspace().catch(() => {});
         loadBriefing().catch(() => {});
       }
@@ -695,6 +712,12 @@ export default function ConversationPage() {
       if (sendRes?.workflow) {
         const launchedWf = sendRes.workflow;
         setWorkflows((prev) => [launchedWf, ...prev.filter((w) => w.id !== launchedWf.id)]);
+        setAsyncToast({
+          kind: "info",
+          message: `Started "${launchedWf.title}" in the background — live updates appear automatically here and in Agency Activities.`,
+          linkHref: "/activities",
+          linkLabel: "Open Activities",
+        });
       }
       if (sendRes?.userMessage || sendRes?.assistantMessage) {
         setMessages((prev) => {
@@ -1616,6 +1639,36 @@ export default function ConversationPage() {
                   </div>
                 )}
 
+                {asyncToast && (
+                  <div
+                    role="status"
+                    className={`mb-2 px-3 py-2 rounded-lg border text-xs font-medium flex items-center justify-between gap-2 ${
+                      asyncToast.kind === "error"
+                        ? "bg-rose-50 border-rose-200 text-rose-700"
+                        : asyncToast.kind === "ok"
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                        : "bg-indigo-50 border-indigo-200 text-indigo-800"
+                    }`}
+                  >
+                    <span className="flex-1">
+                      {asyncToast.message}{" "}
+                      {asyncToast.linkHref && (
+                        <Link href={asyncToast.linkHref} className="underline font-semibold ml-1">
+                          {asyncToast.linkLabel || "View"}
+                        </Link>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Dismiss status toast"
+                      onClick={() => setAsyncToast(null)}
+                      className="font-bold opacity-70 hover:opacity-100 cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  </div>
+                )}
+
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -2173,6 +2226,36 @@ export default function ConversationPage() {
                     <span>{voiceNote}</span>
                     <button type="button" onClick={() => setVoiceNote("")} className="text-amber-600 hover:text-amber-800 cursor-pointer">
                       <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
+
+                {asyncToast && (
+                  <div
+                    role="status"
+                    className={`mb-2 px-3 py-2 rounded-lg border text-xs font-medium flex items-center justify-between gap-2 ${
+                      asyncToast.kind === "error"
+                        ? "bg-rose-50 border-rose-200 text-rose-700"
+                        : asyncToast.kind === "ok"
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                        : "bg-indigo-50 border-indigo-200 text-indigo-800"
+                    }`}
+                  >
+                    <span className="flex-1">
+                      {asyncToast.message}{" "}
+                      {asyncToast.linkHref && (
+                        <Link href={asyncToast.linkHref} className="underline font-semibold ml-1">
+                          {asyncToast.linkLabel || "View"}
+                        </Link>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Dismiss status toast"
+                      onClick={() => setAsyncToast(null)}
+                      className="font-bold opacity-70 hover:opacity-100 cursor-pointer"
+                    >
+                      ×
                     </button>
                   </div>
                 )}

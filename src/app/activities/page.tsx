@@ -364,6 +364,36 @@ export default function ActivitiesPage() {
     return () => clearTimeout(t);
   }, [banner]);
 
+  // Z219: Auto-refresh Activities every 4s while any workflow is CREATED/READY/RUNNING, and notify on completion.
+  const prevActiveWfRef = useRef<Record<string, { title: string; status: string }>>({});
+  const hasActiveWorkflows = activities.some((a) => ["CREATED", "READY", "RUNNING"].includes(a.status));
+
+  useEffect(() => {
+    const prevMap = prevActiveWfRef.current;
+    const completedTransitions: string[] = [];
+    const nextActiveMap: Record<string, { title: string; status: string }> = {};
+    for (const act of activities) {
+      if (["CREATED", "READY", "RUNNING"].includes(act.status)) {
+        nextActiveMap[act.id] = { title: act.title, status: act.status };
+      } else if (prevMap[act.id]) {
+        completedTransitions.push(`"${act.title}" moved to ${act.status.replace(/_/g, " ")}.`);
+      }
+    }
+    prevActiveWfRef.current = nextActiveMap;
+    if (completedTransitions.length > 0) {
+      setBanner(`Workflow update: ${completedTransitions.join(" ")}`);
+      refreshWorkspace().catch(() => {});
+    }
+  }, [activities, refreshWorkspace]);
+
+  useEffect(() => {
+    if (!hasActiveWorkflows || !activeBrand?.id) return;
+    const timer = setInterval(() => {
+      loadAll(false, true);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [hasActiveWorkflows, activeBrand?.id, loadAll]);
+
   async function handleApprovalDecision(e: React.FormEvent) {
     e.preventDefault();
     if (!decisionModal || deciding) return;
@@ -838,6 +868,12 @@ export default function ActivitiesPage() {
       subtitle="Monitor specialist agent workflows, decide version-bound approvals, and govern skill improvements."
       actions={
         <div className="flex items-center gap-2 flex-wrap">
+          {hasActiveWorkflows && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-700">
+              <RefreshCw className="h-3 w-3 animate-spin" />
+              Auto-refreshing active workflows
+            </span>
+          )}
           {["OWNER", "ADMIN", "OPERATOR"].includes(currentUser?.role || "") && (
             <button
               type="button"
