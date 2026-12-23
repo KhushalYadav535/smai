@@ -13,6 +13,7 @@ import {
   Link2,
   Loader2,
   Plus,
+  RefreshCw,
   Search,
   Shield,
   Trash2,
@@ -128,6 +129,7 @@ export default function BrandsPage() {
   });
 
   const [socialForm, setSocialForm] = useState({ platform: "LINKEDIN", accountHandle: "", displayName: "" });
+  const [socialFormError, setSocialFormError] = useState("");
   const [inviteForm, setInviteForm] = useState({ name: "", email: "", password: "", role: "OPERATOR" });
   const [restrictConfirmMember, setRestrictConfirmMember] = useState<{ userId: string; label: string; role: string } | null>(null);
 
@@ -310,6 +312,9 @@ export default function BrandsPage() {
     setResearchJobs([]);
     setResearchNotice(null);
     setDocUploadNotice(null);
+    setSocialFormError("");
+    setBanner("");
+    setError("");
     setSocialAccounts([]);
     setReadiness(null);
     setBrandMembers([]);
@@ -631,6 +636,7 @@ export default function BrandsPage() {
   async function saveDomains() {
     if (!activeBrand || savingDomains) return;
     setSavingDomains(true);
+    setBanner("");
     setError("");
     try {
       const allowedDomains = domainText
@@ -685,14 +691,24 @@ export default function BrandsPage() {
     });
   }
 
-  async function runTestResearch(e: React.FormEvent) {
-    e.preventDefault();
+  async function executeResearchRequest(category: string, question: string, rawUrls: string, clearInputs: boolean) {
     if (!activeBrand) {
+      setBanner("");
+      setError("");
       setResearchNotice({ kind: "error", message: "Select a brand before running research." });
       return;
     }
-    if (!researchQuery.trim()) {
+    const trimmedQ = question.trim();
+    if (!trimmedQ) {
+      setBanner("");
+      setError("");
       setResearchNotice({ kind: "error", message: "Enter a research question before clicking Execute." });
+      return;
+    }
+    if (trimmedQ.length < 4) {
+      setBanner("");
+      setError("");
+      setResearchNotice({ kind: "error", message: "Enter at least 4 characters for your research question." });
       return;
     }
     if (executingResearch) return;
@@ -701,51 +717,69 @@ export default function BrandsPage() {
     setBanner("");
     setResearchNotice(null);
     try {
-      const targetUrls = targetUrlsText
+      const targetUrls = rawUrls
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
-      const res = await apiRequest<{ allowed: boolean; job: any; findings?: any[] }>(
+      const res = await apiRequest<{ allowed: boolean; job: any; findings?: any[]; confirmedBrandFactCount?: number }>(
         `/brands/${activeBrand.id}/research-jobs`,
         {
           method: "POST",
-          body: { category: researchCategory, question: researchQuery.trim(), targetUrls },
+          body: { category, question: trimmedQ, targetUrls },
         }
       );
       const createdJob = {
         ...res.job,
         findings: res.job?.findings || res.findings || [],
+        confirmedBrandFactCount: res.confirmedBrandFactCount,
       };
       setResearchJobs((prev) => [createdJob, ...prev.filter((j) => j.id !== createdJob.id)]);
+      // Z191: Emit ONE single inline researchNotice (never duplicate top banner + inline notice).
       if (!res.allowed) {
-        // Z139: Surface permission denial explicitly inline and as an error (never a green banner or silent no-op).
         const reason = createdJob.blockedReason || "This research category is disabled in Brand Research Permissions.";
-        const msg = `Research denied: ${reason}`;
-        setError(msg);
-        setResearchNotice({ kind: "denied", message: msg });
+        setResearchNotice({ kind: "denied", message: `Research denied: ${reason}` });
       } else if (createdJob.status === "FAILED") {
-        // Z162: Never show a green "completed" banner when the research job status is FAILED (e.g., HTTP 404).
         const reason =
           createdJob.blockedReason ||
           (Array.isArray(createdJob.gaps) && createdJob.gaps[0]) ||
           "Target URL could not be fetched.";
-        const msg = `Research job failed: ${reason}`;
-        setError(msg);
-        setResearchNotice({ kind: "error", message: msg });
+        setResearchNotice({ kind: "error", message: `Research job failed: ${reason}` });
       } else {
-        setResearchQuery("");
-        setTargetUrlsText("");
-        const msg = `Research job completed with ${createdJob.findings.length} recorded finding(s).`;
-        setBanner(msg);
-        setResearchNotice({ kind: "ok", message: msg });
+        if (clearInputs) {
+          setResearchQuery("");
+          setTargetUrlsText("");
+        }
+        const factNote =
+          typeof res.confirmedBrandFactCount === "number"
+            ? ` Grounded against ${res.confirmedBrandFactCount} confirmed Brand Brain fact(s).`
+            : "";
+        setResearchNotice({
+          kind: "ok",
+          message: `Research job completed with ${createdJob.findings.length} recorded finding(s).${factNote}`,
+        });
       }
     } catch (err: any) {
-      const msg = err?.message || "Research execution failed or is not permitted for your role.";
-      setError(msg);
-      setResearchNotice({ kind: "error", message: msg });
+      setResearchNotice({
+        kind: "error",
+        message: err?.message || "Research execution failed or is not permitted for your role.",
+      });
     } finally {
       setExecutingResearch(false);
     }
+  }
+
+  async function runTestResearch(e: React.FormEvent) {
+    e.preventDefault();
+    await executeResearchRequest(researchCategory, researchQuery, targetUrlsText, true);
+  }
+
+  async function retryResearchJob(job: any) {
+    await executeResearchRequest(
+      job.category || researchCategory,
+      job.question || researchQuery,
+      Array.isArray(job.targetUrls) ? job.targetUrls.join(", ") : targetUrlsText,
+      false
+    );
   }
 
   async function saveBusinessEdit(e: React.FormEvent) {
@@ -821,20 +855,34 @@ export default function BrandsPage() {
   async function connectSocialAccount(e: React.FormEvent) {
     e.preventDefault();
     if (!activeBrand || attachingSocialRef.current) return;
+    const trimmedName = socialForm.displayName.trim();
+    const trimmedHandle = socialForm.accountHandle.trim();
+    const bareHandle = trimmedHandle.replace(/^@+/, "").trim();
+    setBanner("");
+    setError("");
+    setDocUploadNotice(null);
+    setResearchNotice(null);
+    // Z196: Explicit inline validation for empty / whitespace / "@" social profile fields.
+    if (!trimmedName || !trimmedHandle || !bareHandle) {
+      const missing: string[] = [];
+      if (!trimmedName) missing.push("Display Name");
+      if (!trimmedHandle || !bareHandle) missing.push("valid @handle");
+      setSocialFormError(`Enter ${missing.join(" and ")} before attaching a social profile.`);
+      return;
+    }
     attachingSocialRef.current = true;
     setAttachingSocial(true);
-    setError("");
-    setBanner("");
+    setSocialFormError("");
     try {
       await apiRequest(`/brands/${activeBrand.id}/social-accounts`, {
         method: "POST",
-        body: socialForm,
+        body: { ...socialForm, displayName: trimmedName, accountHandle: trimmedHandle },
       });
       setSocialForm({ platform: "LINKEDIN", accountHandle: "", displayName: "" });
       setBanner("Social handle connected to brand profile.");
       await loadBrandWorkspace(true);
     } catch (err: any) {
-      setError(err?.message || "Failed to connect social handle.");
+      setSocialFormError(err?.message || "Failed to connect social handle.");
     } finally {
       attachingSocialRef.current = false;
       setAttachingSocial(false);
@@ -1379,6 +1427,8 @@ export default function BrandsPage() {
                 setBanner("");
                 setError("");
                 setDocUploadNotice(null);
+                setResearchNotice(null);
+                setSocialFormError("");
                 setTab(t.id as any);
               }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
@@ -1823,6 +1873,7 @@ export default function BrandsPage() {
 
           <div className="lg:col-span-7 space-y-4">
             <form
+              noValidate
               onSubmit={runTestResearch}
               className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3"
             >
@@ -1900,6 +1951,17 @@ export default function BrandsPage() {
                         <StatusBadge status={job.status} />
                         {!isViewer && (
                           <button
+                            type="button"
+                            onClick={() => retryResearchJob(job)}
+                            disabled={executingResearch}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-indigo-200 bg-indigo-50 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 cursor-pointer"
+                            title="Run a fresh research job using this question"
+                          >
+                            <RefreshCw className={`h-3 w-3 ${executingResearch ? "animate-spin" : ""}`} /> Retry
+                          </button>
+                        )}
+                        {!isViewer && (
+                          <button
                             onClick={() => deleteResearchJob(job.id)}
                             disabled={isDeleting(job.id)}
                             className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
@@ -1924,8 +1986,9 @@ export default function BrandsPage() {
                       </div>
                     ))}
                     {Array.isArray(job.gaps) && job.gaps.length > 0 && (
-                      <div className="text-[11px] text-slate-500">
-                        Gaps: {job.gaps.join("; ")}
+                      <div className="p-2.5 rounded-lg bg-amber-50/70 border border-amber-200 text-[11px] text-amber-900">
+                        <strong className="font-semibold">Gaps &amp; Brain Grounding: </strong>
+                        {job.gaps.join("; ")}
                       </div>
                     )}
                   </div>
@@ -2059,10 +2122,14 @@ export default function BrandsPage() {
             </div>
 
             {!isViewer && (
-              <form onSubmit={connectSocialAccount} className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+              <div className="space-y-2">
+              <form noValidate onSubmit={connectSocialAccount} className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
                 <select
                   value={socialForm.platform}
-                  onChange={(e) => setSocialForm({ ...socialForm, platform: e.target.value })}
+                  onChange={(e) => {
+                    setSocialFormError("");
+                    setSocialForm({ ...socialForm, platform: e.target.value });
+                  }}
                   className="px-2.5 py-1.5 rounded-lg border border-slate-300"
                 >
                   {["LINKEDIN", "INSTAGRAM", "FACEBOOK", "X"].map((p) => (
@@ -2070,17 +2137,21 @@ export default function BrandsPage() {
                   ))}
                 </select>
                 <input
-                  required
                   placeholder="Display Name"
                   value={socialForm.displayName}
-                  onChange={(e) => setSocialForm({ ...socialForm, displayName: e.target.value })}
+                  onChange={(e) => {
+                    setSocialFormError("");
+                    setSocialForm({ ...socialForm, displayName: e.target.value });
+                  }}
                   className="px-2.5 py-1.5 rounded-lg border border-slate-300"
                 />
                 <input
-                  required
                   placeholder="@handle"
                   value={socialForm.accountHandle}
-                  onChange={(e) => setSocialForm({ ...socialForm, accountHandle: e.target.value })}
+                  onChange={(e) => {
+                    setSocialFormError("");
+                    setSocialForm({ ...socialForm, accountHandle: e.target.value });
+                  }}
                   className="px-2.5 py-1.5 rounded-lg border border-slate-300"
                 />
                 <button
@@ -2091,6 +2162,12 @@ export default function BrandsPage() {
                   {attachingSocial ? "Attaching..." : "Attach Social Profile"}
                 </button>
               </form>
+              {socialFormError && (
+                <div role="alert" className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                  {socialFormError}
+                </div>
+              )}
+              </div>
             )}
 
             {socialAccounts.length === 0 ? (

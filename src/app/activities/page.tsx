@@ -143,6 +143,7 @@ export default function ActivitiesPage() {
   const [proposals, setProposals] = useState<ProposalItem[]>([]);
   const [agents, setAgents] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [auditObjectFilter, setAuditObjectFilter] = useState<string>("ALL");
   const [auditLoading, setAuditLoading] = useState(false);
   const auditSeqRef = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -169,8 +170,10 @@ export default function ActivitiesPage() {
   const bannerSeqRef = useRef(0);
   const showBanner = (msg: string) => {
     bannerSeqRef.current += 1;
+    setError("");
     setBanner(msg);
   };
+  const [ackVisualWarnings, setAckVisualWarnings] = useState(false);
   const [selectedApprovalIds, setSelectedApprovalIds] = useState<string[]>([]);
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchComment, setBatchComment] = useState("");
@@ -329,6 +332,7 @@ export default function ActivitiesPage() {
     e.preventDefault();
     if (!decisionModal || deciding) return;
     setDeciding(true);
+    setBanner("");
     setError("");
     const targetId = decisionModal.approval.id;
     const chosenDecision = decisionModal.decision;
@@ -348,6 +352,7 @@ export default function ActivitiesPage() {
           decision: chosenDecision,
           comments: decisionComment,
           advanceChain: chosenDecision === "APPROVED" ? singleAdvanceChain : false,
+          ...(chosenDecision === "APPROVED" && ackVisualWarnings ? { acknowledgeVisualWarnings: true } : {}),
         },
       });
       setApprovals((prev) =>
@@ -368,12 +373,15 @@ export default function ActivitiesPage() {
       setDecisionModal(null);
       setDecisionComment("");
       setSingleAdvanceChain(false);
+      setAckVisualWarnings(false);
       loadAll(false, true);
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
+      setBanner("");
       setError(err?.message || "Approval decision failed.");
       setDecisionModal(null);
       setDecisionComment("");
+      setAckVisualWarnings(false);
       loadAll(false, true);
       refreshWorkspace().catch(() => {});
     } finally {
@@ -680,9 +688,11 @@ export default function ActivitiesPage() {
         )
       );
       setBanner("Candidate skill version approved and activated.");
+      setError("");
       loadAll(false, true);
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
+      setBanner("");
       setError(err?.message || "Activation failed.");
     } finally {
       setActivatingId(null);
@@ -710,9 +720,11 @@ export default function ActivitiesPage() {
         )
       );
       setBanner(`Rolled back skill to v${targetVersion}.`);
+      setError("");
       loadAll(false, true);
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
+      setBanner("");
       setError(err?.message || "Rollback failed.");
     } finally {
       setRollingBackKey(null);
@@ -729,9 +741,11 @@ export default function ActivitiesPage() {
       loadSeqRef.current += 1;
       setProposals((prev) => prev.filter((p) => p.id !== proposalId));
       setBanner("Skill improvement proposal removed.");
+      setError("");
       loadAll(false, true);
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
+      setBanner("");
       setError(err?.message || "Failed to remove proposal.");
     } finally {
       delete removingProposalRef.current[proposalId];
@@ -1446,7 +1460,12 @@ export default function ActivitiesPage() {
               </span>
               {auditMeta && (
                 <span className="text-[11px] font-medium text-slate-500">
-                  Showing {auditMeta.returnedCount} of {auditMeta.totalInScope} event(s) (cap {auditMeta.limit})
+                  Showing {auditObjectFilter === "ALL" ? auditMeta.returnedCount : auditLogs.filter((l) => l.objectType === auditObjectFilter).length} of {auditMeta.totalInScope} event(s) in {auditMeta.scope === "tenant" ? "All Businesses & Brands" : "Active Brand Only"} (cap {auditMeta.limit})
+                  {auditMeta.activeBrandCount !== null &&
+                  auditMeta.workspaceCount !== null &&
+                  auditMeta.activeBrandCount === auditMeta.workspaceCount
+                    ? " · all workspace events currently belong to this brand"
+                    : ""}
                 </span>
               )}
             </div>
@@ -1521,10 +1540,41 @@ export default function ActivitiesPage() {
                 Loading {auditScope === "tenant" ? "tenant-wide" : "brand"} audit logs...
               </div>
             )}
-            {standaloneEvents.length > 0 && (
+            {auditLogs.length > 0 && (
+              <div className="px-5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap gap-1.5">
+                {(() => {
+                  const counts = auditLogs.reduce<Record<string, number>>((acc, l) => {
+                    const key = String(l.objectType || "OTHER").toUpperCase();
+                    acc[key] = (acc[key] || 0) + 1;
+                    return acc;
+                  }, {});
+                  const chips = [
+                    { key: "ALL", label: `All (${auditLogs.length})` },
+                    ...Object.entries(counts)
+                      .sort((a, b) => b[1] - a[1])
+                      .map(([key, count]) => ({ key, label: `${key} (${count})` })),
+                  ];
+                  return chips.map((chip) => (
+                    <button
+                      key={chip.key}
+                      type="button"
+                      onClick={() => setAuditObjectFilter(chip.key)}
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer ${
+                        auditObjectFilter === chip.key
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  ));
+                })()}
+              </div>
+            )}
+            {auditScope === "brand" && standaloneEvents.length > 0 && (
               <div className="px-5 py-3.5 bg-slate-50/80 border-b border-slate-200 space-y-2">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  Recent Agency Activity Events ({standaloneEvents.length})
+                  Active Brand Activity Events ({standaloneEvents.length})
                 </div>
                 <div className="space-y-1.5">
                   {standaloneEvents.map((ev: any) => (
@@ -1549,7 +1599,9 @@ export default function ActivitiesPage() {
                 </div>
               </div>
             )}
-            {auditLogs.map((log) => (
+            {auditLogs
+              .filter((log) => auditObjectFilter === "ALL" || String(log.objectType || "OTHER").toUpperCase() === auditObjectFilter)
+              .map((log) => (
               <div key={log.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <span className="font-bold text-slate-900">{log.action}</span>
@@ -1603,6 +1655,7 @@ export default function ActivitiesPage() {
               />
             </div>
             {decisionModal.decision === "APPROVED" && (
+              <div className="space-y-2">
               <label className="flex items-start gap-2 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-2.5 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1617,6 +1670,23 @@ export default function ActivitiesPage() {
                   </span>
                 </span>
               </label>
+              {decisionModal.approval.objectType === "CONTENT" && (
+                <label className="flex items-start gap-2 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={ackVisualWarnings}
+                    onChange={(e) => setAckVisualWarnings(e.target.checked)}
+                    className="mt-0.5 rounded border-amber-300 text-amber-600"
+                  />
+                  <span>
+                    Acknowledge AI visual QA warning(s)
+                    <span className="block text-[11px] text-amber-700">
+                      Only needed when this post has an attached AI visual flagged by grounding QA.
+                    </span>
+                  </span>
+                </label>
+              )}
+              </div>
             )}
             </div>
             <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
@@ -1625,6 +1695,7 @@ export default function ActivitiesPage() {
                 onClick={() => {
                   setDecisionModal(null);
                   setSingleAdvanceChain(false);
+                  setAckVisualWarnings(false);
                 }}
                 className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
               >

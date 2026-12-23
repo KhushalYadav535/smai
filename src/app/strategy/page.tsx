@@ -105,19 +105,24 @@ export default function StrategyPage() {
   const [confirmedAssumptionKeys, setConfirmedAssumptionKeys] = useState<Record<string, boolean>>({});
   const [confirmingAssumptionKey, setConfirmingAssumptionKey] = useState<string | null>(null);
   const [brainFacts, setBrainFacts] = useState<Array<{ title?: string; value?: string; adoptedFromType?: string | null; adoptedFromId?: string | null; adoptedFromVersion?: number | null; sourceRef?: string | null }>>([]);
+  const [pendingApprovals, setPendingApprovals] = useState<Array<{ objectType: string; objectId: string; objectVersion: number; status: string }>>([]);
 
   const loadStrategies = useCallback(async (silent = false) => {
     const brandId = activeBrand?.id;
     if (!brandId) return;
     if (!silent) setLoading(true);
     try {
-      const [res, brainRes] = await Promise.all([
+      const [res, brainRes, appRes] = await Promise.all([
         apiRequest<{ strategies: StrategyRecord[] }>(`/brands/${brandId}/strategies`),
         apiRequest<{ facts?: any[] }>(`/brands/${brandId}/brain`).catch(() => ({ facts: [] })),
+        apiRequest<{ approvals?: Array<{ objectType: string; objectId: string; objectVersion: number; status: string }> }>(
+          `/approvals?brandId=${brandId}&status=PENDING`
+        ).catch(() => ({ approvals: [] })),
       ]);
       setError("");
       setStrategies(res.strategies || []);
       setBrainFacts(brainRes.facts || []);
+      setPendingApprovals(appRes.approvals || []);
       if (res.strategies.length > 0) {
         const currentSelected = selectedIdRef.current;
         const target = res.strategies.find((s) => s.id === currentSelected) || res.strategies[0];
@@ -629,14 +634,26 @@ export default function StrategyPage() {
                       {activating ? "Activating..." : "Set as Active Strategy"}
                     </button>
                   )}
-                  {["DRAFT", "CHANGES_REQUESTED"].includes(activeStrategy.status) && (
+                  {(["DRAFT", "CHANGES_REQUESTED"].includes(activeStrategy.status) ||
+                    (activeStrategy.status === "IN_REVIEW" &&
+                      !pendingApprovals.some(
+                        (a) =>
+                          a.objectType === "STRATEGY" &&
+                          a.objectId === activeStrategy.id &&
+                          a.objectVersion === activeStrategy.currentVersion &&
+                          a.status === "PENDING"
+                      ))) && (
                     <button
                       onClick={submitForApproval}
                       disabled={submittingApproval}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                     >
                       {submittingApproval ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                      {submittingApproval ? "Submitting..." : "Submit for Approval"}
+                      {submittingApproval
+                        ? "Submitting..."
+                        : activeStrategy.status === "IN_REVIEW"
+                        ? "Resubmit for Approval"
+                        : "Submit for Approval"}
                     </button>
                   )}
                   <button

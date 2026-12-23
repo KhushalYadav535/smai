@@ -8,6 +8,7 @@ import {
   Clock,
   ExternalLink,
   KeyRound,
+  Loader2,
   PauseCircle,
   Play,
   RefreshCw,
@@ -141,9 +142,13 @@ export default function AutomationPage() {
     loadAll();
   }, [loadAll]);
 
-  async function runAction(key: string, fn: () => Promise<string | { kind?: "ok" | "warn"; text: string }>) {
+  async function runAction(
+    key: string,
+    fn: () => Promise<string | { kind?: "ok" | "warn"; text: string }>,
+    options?: { pendingText?: string; backgroundRefresh?: boolean }
+  ) {
     setBusyAction(key);
-    setBanner(null);
+    setBanner(options?.pendingText ? { kind: "ok", text: options.pendingText } : null);
     loadSeqRef.current += 1;
     try {
       const res = await fn();
@@ -152,13 +157,19 @@ export default function AutomationPage() {
       } else {
         setBanner({ kind: res.kind || "ok", text: res.text });
       }
-      await loadAll();
+      // Z194: Release button spinner immediately once the primary action finishes when backgroundRefresh is requested.
+      if (options?.backgroundRefresh) {
+        setBusyAction(null);
+        loadAll().catch(() => {});
+      } else {
+        await loadAll();
+      }
       // Z177: Keep global header notification bell & approvals badge synced live after automation mutations.
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
       setBanner({ kind: "err", text: err?.message || "Action failed." });
     } finally {
-      setBusyAction(null);
+      setBusyAction((curr) => (curr === key ? null : curr));
     }
   }
 
@@ -1145,11 +1156,20 @@ export default function AutomationPage() {
                                         return `Executed draft for "${p.triggerSummary || p.actionType}" and routed to human review: ${res.humanReviewReason}`;
                                       }
                                       return `Approved & executed "${p.triggerSummary || p.actionType}" (${res?.proposal?.status || "EXECUTED"}).`;
-                                    })
+                                    },
+                                    {
+                                      pendingText: `Approving & executing "${p.triggerSummary || p.actionType}"...`,
+                                      backgroundRefresh: true,
+                                    }
+                                    )
                                   }
                                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer disabled:opacity-50"
                                 >
-                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  {busyAction === `prop-ok-${p.id}` ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                  )}
                                   {busyAction === `prop-ok-${p.id}` ? "Executing..." : "Approve & Execute"}
                                 </button>
                                 <button

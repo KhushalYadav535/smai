@@ -296,6 +296,7 @@ export default function CampaignsPage() {
         if (deletingRef.current) return;
         deletingRef.current = true;
         setDeletingId(campaignId);
+        setBanner("");
         setError("");
         try {
           const wasInReview = campaigns.find((c) => c.id === campaignId)?.status === "IN_REVIEW";
@@ -306,9 +307,11 @@ export default function CampaignsPage() {
           setCampaigns((prev) => prev.filter((c) => c.id !== campaignId));
           if (wasInReview && activeBrand?.id) adjustPendingApprovals(activeBrand.id, -1);
           setBanner("Campaign deleted.");
+          setError("");
           loadCampaigns(true);
           refreshWorkspace().catch(() => {});
         } catch (err: any) {
+          setBanner("");
           setError(err?.message || "Failed to delete campaign.");
         } finally {
           deletingRef.current = false;
@@ -453,6 +456,7 @@ export default function CampaignsPage() {
     e.preventDefault();
     if (!activeBrand || !activeCampaign || submittingFeedback) return;
     setSubmittingFeedback(true);
+    setBanner("");
     setError("");
     try {
       await apiRequest("/feedback", {
@@ -471,7 +475,9 @@ export default function CampaignsPage() {
       setFeedbackOpen(false);
       setFeedbackComment("");
       setBanner("Campaign feedback recorded for Agency Learning Engine.");
+      setError("");
     } catch (err: any) {
+      setBanner("");
       setError(err?.message || "Failed to record feedback.");
     } finally {
       setSubmittingFeedback(false);
