@@ -494,7 +494,7 @@ export default function PerformancePage() {
         >
           <BarChart3 className="h-3.5 w-3.5" />
           {loading || (activeBrand?.id && loadedBrandId !== activeBrand.id)
-            ? "Performance Analytics (…)"
+            ? "Performance Analytics"
             : `Performance Analytics (${metrics.length})`}
         </button>
         <button
@@ -511,7 +511,7 @@ export default function PerformancePage() {
         >
           <Calculator className="h-3.5 w-3.5" />
           {loading || (activeBrand?.id && loadedBrandId !== activeBrand.id)
-            ? "Advertising Cost Simulation (…)"
+            ? "Advertising Cost Simulation"
             : `Advertising Cost Simulation (${simulations.length})`}
         </button>
       </div>

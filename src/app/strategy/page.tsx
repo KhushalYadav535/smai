@@ -567,7 +567,8 @@ export default function StrategyPage() {
                     <StatusBadge status={activeStrategy.origin || "AGENCY_GENERATED"} />
                     <StatusBadge status={activeVersion.status} />
                     {(activeVersion.qualityGateStatus === "NEEDS_REVIEW" ||
-                      activeVersion.qualityChecks?.some((qc) => qc.check === "grounding_hold")) && (
+                      activeVersion.qualityChecks?.some((qc) => qc.check === "grounding_hold")) &&
+                      activeVersion.status !== "NEEDS_REVIEW" && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-semibold">
                         <AlertTriangle className="h-3 w-3 text-amber-700" />
                         QA: NEEDS REVIEW

@@ -252,7 +252,7 @@ export default function AutomationPage() {
               </div>
               <p className="text-xs text-rose-800 mt-0.5">
                 All outbound publishing and auto-replies are halted immediately. Reason:{" "}
-                {tenantState?.killSwitchReason || brandPolicy?.killSwitchReason || "Manual operator halt."}
+                {String(tenantState?.killSwitchReason || brandPolicy?.killSwitchReason || "Manual operator halt.").replace(/\bundefined\b/gi, "").trim() || "Manual operator halt."}
               </p>
             </div>
           </div>
@@ -543,38 +543,43 @@ export default function AutomationPage() {
                         ))}
                       </div>
                     )}
-                    {proposalsMeta.hasMore && (
-                      <div className="pt-2 text-center">
-                        <button
-                          type="button"
-                          disabled={loadingMoreProposals || !activeBrand?.id}
-                          onClick={async () => {
-                            if (loadingMoreProposals || !activeBrand?.id) return;
-                            setLoadingMoreProposals(true);
-                            try {
-                              const res = await apiRequest<any>(
-                                `/brands/${activeBrand.id}/proactive?limit=30&offset=${proposalsMeta.offset}`
-                              );
-                              const next = res.proposals || [];
-                              setProposals((prev) => {
-                                const seen = new Set(prev.map((p) => p.id));
-                                return [...prev, ...next.filter((r: any) => !seen.has(r.id))];
-                              });
-                              setProposalsMeta({
-                                total: res.meta?.proposalsTotal ?? proposalsMeta.total,
-                                hasMore: Boolean(res.meta?.hasMoreProposals),
-                                offset: proposalsMeta.offset + next.length,
-                              });
-                            } finally {
-                              setLoadingMoreProposals(false);
-                            }
-                          }}
-                          className="px-4 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-indigo-600 disabled:opacity-50 cursor-pointer"
-                        >
-                          {loadingMoreProposals
-                            ? "Loading more..."
-                            : `Load More Proposals (${Math.max(0, proposalsMeta.total - proposals.length)} remaining)`}
-                        </button>
+                    {proposals.length > 0 && (
+                      <div className="pt-2 text-center space-y-1.5">
+                        <div className="text-[11px] text-slate-500">
+                          Showing {proposals.length} of {Math.max(proposalsMeta.total, proposals.length)} proposal(s)
+                        </div>
+                        {proposalsMeta.hasMore && (
+                          <button
+                            type="button"
+                            disabled={loadingMoreProposals || !activeBrand?.id}
+                            onClick={async () => {
+                              if (loadingMoreProposals || !activeBrand?.id) return;
+                              setLoadingMoreProposals(true);
+                              try {
+                                const res = await apiRequest<any>(
+                                  `/brands/${activeBrand.id}/proactive?limit=30&offset=${proposalsMeta.offset}`
+                                );
+                                const next = res.proposals || [];
+                                setProposals((prev) => {
+                                  const seen = new Set(prev.map((p) => p.id));
+                                  return [...prev, ...next.filter((r: any) => !seen.has(r.id))];
+                                });
+                                setProposalsMeta({
+                                  total: res.meta?.proposalsTotal ?? proposalsMeta.total,
+                                  hasMore: Boolean(res.meta?.hasMoreProposals),
+                                  offset: proposalsMeta.offset + next.length,
+                                });
+                              } finally {
+                                setLoadingMoreProposals(false);
+                              }
+                            }}
+                            className="px-4 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-indigo-600 disabled:opacity-50 cursor-pointer"
+                          >
+                            {loadingMoreProposals
+                              ? "Loading more..."
+                              : `Load More Proposals (${Math.max(0, proposalsMeta.total - proposals.length)} remaining)`}
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -613,8 +618,9 @@ export default function AutomationPage() {
                             });
                             if (next) {
                               // Z181 / Z182: Store and display the operator's entered halt reason verbatim across policy, banner, and held jobs.
-                              const activeReason = res?.reason || res?.brand?.killSwitchReason || sentReason;
-                              const activeHoldReason = res?.holdReason || `Held by emergency brand kill switch: ${activeReason}`;
+                              const rawReason = String(res?.reason || res?.brand?.killSwitchReason || sentReason).replace(/\bundefined\b/gi, "").trim();
+                              const activeReason = rawReason || sentReason;
+                              const activeHoldReason = String(res?.holdReason || `Held by emergency brand kill switch: ${activeReason}`).replace(/\bundefined\b/gi, "").trim();
                               setBrandPolicy((prev: any) =>
                                 prev ? { ...prev, killSwitchActive: true, killSwitchReason: activeReason } : prev
                               );
@@ -669,8 +675,9 @@ export default function AutomationPage() {
                               body: { active: next, reason: sentReason },
                             });
                             if (next) {
-                              const activeReason = res?.reason || res?.tenant?.killSwitchReason || sentReason;
-                              const activeHoldReason = res?.holdReason || `Held by tenant-wide emergency kill switch: ${activeReason}`;
+                              const rawReason = String(res?.reason || res?.tenant?.killSwitchReason || sentReason).replace(/\bundefined\b/gi, "").trim();
+                              const activeReason = rawReason || sentReason;
+                              const activeHoldReason = String(res?.holdReason || `Held by tenant-wide emergency kill switch: ${activeReason}`).replace(/\bundefined\b/gi, "").trim();
                               setTenantState((prev: any) =>
                                 prev ? { ...prev, killSwitchActive: true, killSwitchReason: activeReason } : prev
                               );
@@ -920,39 +927,44 @@ export default function AutomationPage() {
                         ))}
                       </tbody>
                     </table>
-                    {jobsMeta.hasMore && (
-                      <div className="p-3 border-t border-slate-100 text-center bg-slate-50">
-                        <button
-                          type="button"
-                          disabled={loadingMoreJobs || !activeBrand?.id}
-                          onClick={async () => {
-                            if (loadingMoreJobs || !activeBrand?.id) return;
-                            setLoadingMoreJobs(true);
-                            try {
-                              const res = await apiRequest<any>(
-                                `/brands/${activeBrand.id}/publish-queue?limit=50&offset=${jobsMeta.offset}`
-                              );
-                              const next = res.jobs || [];
-                              setJobs((prev) => {
-                                const seen = new Set(prev.map((j) => j.id));
-                                return [...prev, ...next.filter((r: any) => !seen.has(r.id))];
-                              });
-                              setJobsMeta({
-                                total: res.meta?.total ?? jobsMeta.total,
-                                hasMore: Boolean(res.meta?.hasMore),
-                                offset: jobsMeta.offset + next.length,
-                              });
-                              if (res.counts) setQueueServerCounts(res.counts);
-                            } finally {
-                              setLoadingMoreJobs(false);
-                            }
-                          }}
-                          className="px-4 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-indigo-600 disabled:opacity-50 cursor-pointer"
-                        >
-                          {loadingMoreJobs
-                            ? "Loading more..."
-                            : `Load More Jobs (${Math.max(0, jobsMeta.total - jobs.length)} remaining)`}
-                        </button>
+                    {jobs.length > 0 && (
+                      <div className="p-3 border-t border-slate-100 text-center bg-slate-50 space-y-1.5">
+                        <div className="text-[11px] text-slate-500">
+                          Showing {jobs.length} of {Math.max(jobsMeta.total, jobs.length)} job(s)
+                        </div>
+                        {jobsMeta.hasMore && (
+                          <button
+                            type="button"
+                            disabled={loadingMoreJobs || !activeBrand?.id}
+                            onClick={async () => {
+                              if (loadingMoreJobs || !activeBrand?.id) return;
+                              setLoadingMoreJobs(true);
+                              try {
+                                const res = await apiRequest<any>(
+                                  `/brands/${activeBrand.id}/publish-queue?limit=50&offset=${jobsMeta.offset}`
+                                );
+                                const next = res.jobs || [];
+                                setJobs((prev) => {
+                                  const seen = new Set(prev.map((j) => j.id));
+                                  return [...prev, ...next.filter((r: any) => !seen.has(r.id))];
+                                });
+                                setJobsMeta({
+                                  total: res.meta?.total ?? jobsMeta.total,
+                                  hasMore: Boolean(res.meta?.hasMore),
+                                  offset: jobsMeta.offset + next.length,
+                                });
+                                if (res.counts) setQueueServerCounts(res.counts);
+                              } finally {
+                                setLoadingMoreJobs(false);
+                              }
+                            }}
+                            className="px-4 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-indigo-600 disabled:opacity-50 cursor-pointer"
+                          >
+                            {loadingMoreJobs
+                              ? "Loading more..."
+                              : `Load More Jobs (${Math.max(0, jobsMeta.total - jobs.length)} remaining)`}
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1320,38 +1332,43 @@ export default function AutomationPage() {
                         ))}
                       </div>
                     )}
-                    {proposalsMeta.hasMore && (
-                      <div className="pt-2 text-center">
-                        <button
-                          type="button"
-                          disabled={loadingMoreProposals || !activeBrand?.id}
-                          onClick={async () => {
-                            if (loadingMoreProposals || !activeBrand?.id) return;
-                            setLoadingMoreProposals(true);
-                            try {
-                              const res = await apiRequest<any>(
-                                `/brands/${activeBrand.id}/proactive?limit=30&offset=${proposalsMeta.offset}`
-                              );
-                              const next = res.proposals || [];
-                              setProposals((prev) => {
-                                const seen = new Set(prev.map((p) => p.id));
-                                return [...prev, ...next.filter((r: any) => !seen.has(r.id))];
-                              });
-                              setProposalsMeta({
-                                total: res.meta?.proposalsTotal ?? proposalsMeta.total,
-                                hasMore: Boolean(res.meta?.hasMoreProposals),
-                                offset: proposalsMeta.offset + next.length,
-                              });
-                            } finally {
-                              setLoadingMoreProposals(false);
-                            }
-                          }}
-                          className="px-4 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-indigo-600 disabled:opacity-50 cursor-pointer"
-                        >
-                          {loadingMoreProposals
-                            ? "Loading more..."
-                            : `Load More Proposals (${Math.max(0, proposalsMeta.total - proposals.length)} remaining)`}
-                        </button>
+                    {proposals.length > 0 && (
+                      <div className="pt-2 text-center space-y-1.5">
+                        <div className="text-[11px] text-slate-500">
+                          Showing {proposals.length} of {Math.max(proposalsMeta.total, proposals.length)} proposal(s)
+                        </div>
+                        {proposalsMeta.hasMore && (
+                          <button
+                            type="button"
+                            disabled={loadingMoreProposals || !activeBrand?.id}
+                            onClick={async () => {
+                              if (loadingMoreProposals || !activeBrand?.id) return;
+                              setLoadingMoreProposals(true);
+                              try {
+                                const res = await apiRequest<any>(
+                                  `/brands/${activeBrand.id}/proactive?limit=30&offset=${proposalsMeta.offset}`
+                                );
+                                const next = res.proposals || [];
+                                setProposals((prev) => {
+                                  const seen = new Set(prev.map((p) => p.id));
+                                  return [...prev, ...next.filter((r: any) => !seen.has(r.id))];
+                                });
+                                setProposalsMeta({
+                                  total: res.meta?.proposalsTotal ?? proposalsMeta.total,
+                                  hasMore: Boolean(res.meta?.hasMoreProposals),
+                                  offset: proposalsMeta.offset + next.length,
+                                });
+                              } finally {
+                                setLoadingMoreProposals(false);
+                              }
+                            }}
+                            className="px-4 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-indigo-600 disabled:opacity-50 cursor-pointer"
+                          >
+                            {loadingMoreProposals
+                              ? "Loading more..."
+                              : `Load More Proposals (${Math.max(0, proposalsMeta.total - proposals.length)} remaining)`}
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1373,38 +1390,43 @@ export default function AutomationPage() {
                         ))}
                       </div>
                     )}
-                    {proposalsMeta.hasMore && (
-                      <div className="pt-2 text-center">
-                        <button
-                          type="button"
-                          disabled={loadingMoreProposals || !activeBrand?.id}
-                          onClick={async () => {
-                            if (loadingMoreProposals || !activeBrand?.id) return;
-                            setLoadingMoreProposals(true);
-                            try {
-                              const res = await apiRequest<any>(
-                                `/brands/${activeBrand.id}/proactive?limit=30&offset=${proposalsMeta.offset}`
-                              );
-                              const next = res.proposals || [];
-                              setProposals((prev) => {
-                                const seen = new Set(prev.map((p) => p.id));
-                                return [...prev, ...next.filter((r: any) => !seen.has(r.id))];
-                              });
-                              setProposalsMeta({
-                                total: res.meta?.proposalsTotal ?? proposalsMeta.total,
-                                hasMore: Boolean(res.meta?.hasMoreProposals),
-                                offset: proposalsMeta.offset + next.length,
-                              });
-                            } finally {
-                              setLoadingMoreProposals(false);
-                            }
-                          }}
-                          className="px-4 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-indigo-600 disabled:opacity-50 cursor-pointer"
-                        >
-                          {loadingMoreProposals
-                            ? "Loading more..."
-                            : `Load More Proposals (${Math.max(0, proposalsMeta.total - proposals.length)} remaining)`}
-                        </button>
+                    {proposals.length > 0 && (
+                      <div className="pt-2 text-center space-y-1.5">
+                        <div className="text-[11px] text-slate-500">
+                          Showing {proposals.length} of {Math.max(proposalsMeta.total, proposals.length)} proposal(s)
+                        </div>
+                        {proposalsMeta.hasMore && (
+                          <button
+                            type="button"
+                            disabled={loadingMoreProposals || !activeBrand?.id}
+                            onClick={async () => {
+                              if (loadingMoreProposals || !activeBrand?.id) return;
+                              setLoadingMoreProposals(true);
+                              try {
+                                const res = await apiRequest<any>(
+                                  `/brands/${activeBrand.id}/proactive?limit=30&offset=${proposalsMeta.offset}`
+                                );
+                                const next = res.proposals || [];
+                                setProposals((prev) => {
+                                  const seen = new Set(prev.map((p) => p.id));
+                                  return [...prev, ...next.filter((r: any) => !seen.has(r.id))];
+                                });
+                                setProposalsMeta({
+                                  total: res.meta?.proposalsTotal ?? proposalsMeta.total,
+                                  hasMore: Boolean(res.meta?.hasMoreProposals),
+                                  offset: proposalsMeta.offset + next.length,
+                                });
+                              } finally {
+                                setLoadingMoreProposals(false);
+                              }
+                            }}
+                            className="px-4 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-indigo-600 disabled:opacity-50 cursor-pointer"
+                          >
+                            {loadingMoreProposals
+                              ? "Loading more..."
+                              : `Load More Proposals (${Math.max(0, proposalsMeta.total - proposals.length)} remaining)`}
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

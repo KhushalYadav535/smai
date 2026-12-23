@@ -349,6 +349,8 @@ export default function ActivitiesPage() {
   }, [loadAll]);
 
   useEffect(() => {
+    // Z215: Reset skill selector when switching brands so stale cross-brand skill IDs never persist.
+    setSelectedSkillId("");
     setAuditMeta(null);
   }, [activeBrand?.id]);
 
@@ -1108,42 +1110,45 @@ export default function ActivitiesPage() {
               </div>
             ))
           )}
-          {activitiesMeta.hasMore && (
-            <div className="pt-1 text-center">
-              <button
-                type="button"
-                disabled={loadingMoreActivities || !activeBrand?.id}
-                onClick={async () => {
-                  if (loadingMoreActivities || !activeBrand?.id) return;
-                  setLoadingMoreActivities(true);
-                  try {
-                    const res = await apiRequest<{
-                      activities: ActivityWorkflow[];
-                      meta?: { total: number; limit: number; offset: number; hasMore: boolean };
-                    }>(`/activities?brandId=${activeBrand.id}&limit=50&offset=${activitiesMeta.offset}`);
-                    const next = res.activities || [];
-                    setActivities((prev) => {
-                      const seen = new Set(prev.map((a) => a.id));
-                      return [...prev, ...next.filter((a) => !seen.has(a.id))];
-                    });
-                    setActivitiesMeta({
-                      total: res.meta?.total ?? activitiesMeta.total,
-                      limit: res.meta?.limit ?? 50,
-                      offset: activitiesMeta.offset + next.length,
-                      hasMore: Boolean(res.meta?.hasMore),
-                    });
-                  } finally {
-                    setLoadingMoreActivities(false);
-                  }
-                }}
-                className="px-4 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-indigo-600 disabled:opacity-50 cursor-pointer"
-              >
-                {loadingMoreActivities
-                  ? "Loading more..."
-                  : `Load More Activities (${Math.max(0, activitiesMeta.total - activities.length)} remaining)`}
-              </button>
+            <div className="pt-1 text-center space-y-1.5">
+              <div className="text-[11px] text-slate-500">
+                Showing {activities.length} of {Math.max(activitiesMeta.total, activities.length)} workflow(s)
+              </div>
+              {activitiesMeta.hasMore && (
+                <button
+                  type="button"
+                  disabled={loadingMoreActivities || !activeBrand?.id}
+                  onClick={async () => {
+                    if (loadingMoreActivities || !activeBrand?.id) return;
+                    setLoadingMoreActivities(true);
+                    try {
+                      const res = await apiRequest<{
+                        activities: ActivityWorkflow[];
+                        meta?: { total: number; limit: number; offset: number; hasMore: boolean };
+                      }>(`/activities?brandId=${activeBrand.id}&limit=50&offset=${activitiesMeta.offset}`);
+                      const next = res.activities || [];
+                      setActivities((prev) => {
+                        const seen = new Set(prev.map((a) => a.id));
+                        return [...prev, ...next.filter((a) => !seen.has(a.id))];
+                      });
+                      setActivitiesMeta({
+                        total: res.meta?.total ?? activitiesMeta.total,
+                        limit: res.meta?.limit ?? 50,
+                        offset: activitiesMeta.offset + next.length,
+                        hasMore: Boolean(res.meta?.hasMore),
+                      });
+                    } finally {
+                      setLoadingMoreActivities(false);
+                    }
+                  }}
+                  className="px-4 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-indigo-600 disabled:opacity-50 cursor-pointer"
+                >
+                  {loadingMoreActivities
+                    ? "Loading more..."
+                    : `Load More Activities (${Math.max(0, activitiesMeta.total - activities.length)} remaining)`}
+                </button>
+              )}
             </div>
-          )}
         </div>
       ) : tab === "approvals" ? (
         <div className="space-y-3">
@@ -1591,9 +1596,7 @@ export default function ActivitiesPage() {
                   }`}
                 >
                   Active Brand Only
-                  {auditLoading
-                    ? " (…)"
-                    : auditMeta?.activeBrandCount !== null && auditMeta?.activeBrandCount !== undefined
+                  {!auditLoading && auditMeta?.activeBrandCount !== null && auditMeta?.activeBrandCount !== undefined
                     ? ` (${auditMeta.activeBrandCount})`
                     : ""}
                 </button>
@@ -1613,9 +1616,7 @@ export default function ActivitiesPage() {
                   }`}
                 >
                   All Businesses & Brands
-                  {auditLoading
-                    ? " (…)"
-                    : auditMeta?.workspaceCount !== null && auditMeta?.workspaceCount !== undefined
+                  {!auditLoading && auditMeta?.workspaceCount !== null && auditMeta?.workspaceCount !== undefined
                     ? ` (${auditMeta.workspaceCount})`
                     : ""}
                 </button>
@@ -1743,14 +1744,17 @@ export default function ActivitiesPage() {
                         meta?: any;
                       }>(url);
                       const nextRows = res.auditLogs || [];
+                      let mergedCount = auditLogs.length;
                       setAuditLogs((prev) => {
                         const seen = new Set(prev.map((l) => l.id));
-                        return [...prev, ...nextRows.filter((r) => !seen.has(r.id))];
+                        const merged = [...prev, ...nextRows.filter((r) => !seen.has(r.id))];
+                        mergedCount = merged.length;
+                        return merged;
                       });
                       if (res.meta) {
                         setAuditMeta({
                           ...res.meta,
-                          returnedCount: auditLogs.length + nextRows.length,
+                          returnedCount: mergedCount,
                         });
                       }
                     } finally {

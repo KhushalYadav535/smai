@@ -130,6 +130,9 @@ export default function BrandsPage() {
 
   const [socialForm, setSocialForm] = useState({ platform: "LINKEDIN", accountHandle: "", displayName: "" });
   const [socialFormError, setSocialFormError] = useState("");
+  const [factFormError, setFactFormError] = useState("");
+  const [brandFormError, setBrandFormError] = useState("");
+  const [urlFormError, setUrlFormError] = useState("");
   const [inviteForm, setInviteForm] = useState({ name: "", email: "", password: "", role: "OPERATOR" });
   const [restrictConfirmMember, setRestrictConfirmMember] = useState<{ userId: string; label: string; role: string } | null>(null);
 
@@ -313,6 +316,9 @@ export default function BrandsPage() {
     setResearchNotice(null);
     setDocUploadNotice(null);
     setSocialFormError("");
+    setFactFormError("");
+    setBrandFormError("");
+    setUrlFormError("");
     setBanner("");
     setError("");
     setSocialAccounts([]);
@@ -344,9 +350,11 @@ export default function BrandsPage() {
     if (!factForm.value.trim()) missing.push("Value / Fact Content");
     if (missing.length > 0) {
       setBanner("");
-      setError(`Required Brain Fact field(s) missing: ${missing.join(", ")}.`);
+      setError("");
+      setFactFormError(`Required Brain Fact field(s) missing: ${missing.join(", ")}.`);
       return;
     }
+    setFactFormError("");
     savingFactRef.current = true;
     setSavingFact(true);
     setError("");
@@ -507,16 +515,19 @@ export default function BrandsPage() {
     const trimmedUrl = urlInput.trim();
     if (!trimmedUrl) {
       setBanner("");
+      setError("");
       setDocUploadNotice(null);
-      setError("Reference URL is required before ingesting.");
+      setUrlFormError("Reference URL is required before extracting.");
       return;
     }
     if (!/^https?:\/\/\S+$/i.test(trimmedUrl)) {
       setBanner("");
+      setError("");
       setDocUploadNotice(null);
-      setError("Enter a valid Reference URL starting with https:// or http://.");
+      setUrlFormError("Enter a valid Reference URL starting with https:// or http://.");
       return;
     }
+    setUrlFormError("");
     ingestingUrlRef.current = true;
     setIngestingUrl(true);
     setError("");
@@ -552,15 +563,27 @@ export default function BrandsPage() {
     setError("");
     setBanner("");
     try {
-      await apiRequest(`/knowledge/documents/${doc.id}/confirm-extraction`, {
-        method: "POST",
-        body: { approvedFacts: doc.proposedFacts || [] },
-      });
+      const confirmRes = await apiRequest<{ facts?: BrainFact[]; confirmedFacts?: BrainFact[]; readiness?: any }>(
+        `/knowledge/documents/${doc.id}/confirm-extraction`,
+        {
+          method: "POST",
+          body: { approvedFacts: doc.proposedFacts || [] },
+        }
+      );
       setDocuments((prev) =>
         prev.map((d) => (d.id === doc.id ? { ...d, extractionStatus: "CONFIRMED" } : d))
       );
+      // Z211: Update confirmed Brand Brain facts & readiness counts immediately before refetch.
+      const addedFacts = confirmRes?.confirmedFacts || confirmRes?.facts;
+      if (Array.isArray(addedFacts) && addedFacts.length > 0) {
+        setFacts((prev) => {
+          const ids = new Set(addedFacts.map((f) => f.id));
+          return [...addedFacts, ...prev.filter((f) => !ids.has(f.id))];
+        });
+      }
+      if (confirmRes?.readiness) setReadiness(confirmRes.readiness);
       setBanner(`Confirmed facts from "${doc.title}" into Brand Brain.`);
-      await loadBrandWorkspace(true);
+      loadBrandWorkspace(true).catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Confirmation failed.");
     } finally {
@@ -604,9 +627,13 @@ export default function BrandsPage() {
         method: "POST",
         body: { brandId: activeBrand.id },
       });
+      // Z211: Flip pending facts to USER_CONFIRMED immediately so counts/badges update on the same frame.
+      setFacts((prev) =>
+        prev.map((f) => (f.provenance === "PENDING_CONFIRMATION" ? { ...f, provenance: "USER_CONFIRMED" } : f))
+      );
       if (res.readiness) setReadiness(res.readiness);
       setBanner(`Confirmed ${res.confirmedCount} pending Brand Brain note(s).`);
-      await loadBrandWorkspace(true);
+      loadBrandWorkspace(true).catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Failed to confirm pending facts.");
     } finally {
@@ -1222,15 +1249,18 @@ export default function BrandsPage() {
     if (creatingBrandRef.current) return;
     if (!brandForm.name.trim()) {
       setBanner("");
-      setError("Brand Name is required before creating a brand.");
+      setError("");
+      setBrandFormError("Brand Name is required before creating a brand.");
       return;
     }
     const targetBusinessId = newBrandBusinessId || activeBusiness?.id || businesses[0]?.id;
     if (!targetBusinessId) {
       setBanner("");
-      setError("Select a parent Business before creating a brand.");
+      setError("");
+      setBrandFormError("Select a parent Business before creating a brand.");
       return;
     }
+    setBrandFormError("");
     creatingBrandRef.current = true;
     setCreatingBrand(true);
     setError("");
@@ -1426,7 +1456,7 @@ export default function BrandsPage() {
             id: "brain",
             label:
               loading || (activeBrand?.id && loadedBrandId !== activeBrand.id)
-                ? "Brand Brain (…)"
+                ? "Brand Brain"
                 : `Brand Brain (${facts.length})`,
             icon: Brain,
           },
@@ -1434,7 +1464,7 @@ export default function BrandsPage() {
             id: "knowledge",
             label:
               loading || (activeBrand?.id && loadedBrandId !== activeBrand.id)
-                ? "Uploads & URLs (…)"
+                ? "Uploads & URLs"
                 : `Uploads & URLs (${documents.length})`,
             icon: FileText,
           },
@@ -1443,7 +1473,7 @@ export default function BrandsPage() {
             id: "org",
             label:
               loading || (activeBrand?.id && loadedBrandId !== activeBrand.id)
-                ? "Businesses & Brands (…)"
+                ? "Businesses & Brands"
                 : `Businesses & Brands (${businesses.length})`,
             icon: Building2,
           },
@@ -1771,6 +1801,11 @@ export default function BrandsPage() {
                   {ingestingUrl ? "Extracting..." : "Extract"}
                 </button>
               </div>
+              {urlFormError && (
+                <div role="alert" className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                  {urlFormError}
+                </div>
+              )}
               {ingestingUrl && (
                 <p className="text-[11px] text-indigo-700 font-medium">
                   Fetching and extracting reference URL content — large pages can take 30–90 seconds...
@@ -2531,6 +2566,11 @@ export default function BrandsPage() {
               <h3 className="text-base font-bold text-slate-900">Add Confirmed Brain Fact</h3>
             </div>
             <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
+            {factFormError && (
+              <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                {factFormError}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="block font-semibold mb-1">Scope</label>
@@ -2684,6 +2724,11 @@ export default function BrandsPage() {
               </h3>
             </div>
             <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
+            {brandFormError && (
+              <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                {brandFormError}
+              </div>
+            )}
             {businesses.length > 0 && (
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">

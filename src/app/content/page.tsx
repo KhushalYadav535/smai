@@ -431,6 +431,8 @@ export default function ContentStudioPage() {
   const [savingSlot, setSavingSlot] = useState(false);
   const [submittingPlanId, setSubmittingPlanId] = useState<string | null>(null);
   const [batchApprovingPlanId, setBatchApprovingPlanId] = useState<string | null>(null);
+  const [planFormError, setPlanFormError] = useState("");
+  const [createContentError, setCreateContentError] = useState("");
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
   const [confirmState, setConfirmState] = useState<{
@@ -564,9 +566,11 @@ export default function ContentStudioPage() {
     if (!form.generateWithAi && form.submitForApproval && !form.cta.trim()) missing.push("Call to Action (CTA)");
     if (missing.length > 0) {
       setBanner("");
-      setError(`Required Content field(s) missing: ${missing.join(", ")}.`);
+      setError("");
+      setCreateContentError(`Required Content field(s) missing: ${missing.join(", ")}.`);
       return;
     }
+    setCreateContentError("");
     creatingRef.current = true;
     setCreating(true);
     setError("");
@@ -1034,7 +1038,21 @@ export default function ContentStudioPage() {
 
   async function createPlan(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand || !planObjective || generatingPlanRef.current) return;
+    if (!activeBrand || generatingPlanRef.current) return;
+    if (!planObjective.trim()) {
+      setBanner("");
+      setError("");
+      setPlanFormError("Content Plan objective is required.");
+      return;
+    }
+    const cadenceNum = Number(planCadence || 0);
+    if (!Number.isFinite(cadenceNum) || cadenceNum < 1 || cadenceNum > 21) {
+      setBanner("");
+      setError("");
+      setPlanFormError("Posts per week must be between 1 and 21.");
+      return;
+    }
+    setPlanFormError("");
     generatingPlanRef.current = true;
     setGeneratingPlan(true);
     setError("");
@@ -1362,8 +1380,13 @@ export default function ContentStudioPage() {
         </div>
       ) : tab === "plans" ? (
         <div className="space-y-5">
-          <form onSubmit={createPlan} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+          <form noValidate onSubmit={createPlan} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
             <h2 className="text-sm font-bold text-slate-900">Generate Editorial Content Plan</h2>
+            {planFormError && (
+              <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                {planFormError}
+              </div>
+            )}
             <div className="flex flex-col sm:flex-row gap-2 text-xs">
               <input
                 required
@@ -1601,7 +1624,8 @@ export default function ContentStudioPage() {
                     <h2 className="text-lg font-bold text-slate-900">{activeItem.topic}</h2>
                     <StatusBadge status={activeItem.origin || "AGENCY_GENERATED"} />
                     <StatusBadge status={activeVersion.status} />
-                    {(activeVersion.qualityGateStatus === "NEEDS_REVIEW" || activeAssetQaWarnings.length > 0) && (
+                    {(activeVersion.qualityGateStatus === "NEEDS_REVIEW" || activeAssetQaWarnings.length > 0) &&
+                      activeVersion.status !== "NEEDS_REVIEW" && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-semibold">
                         QA: NEEDS REVIEW
                       </span>
@@ -2107,6 +2131,11 @@ export default function ContentStudioPage() {
               <h3 className="text-lg font-bold text-slate-900">Generate Multi-Platform Content</h3>
             </div>
             <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
+            {createContentError && (
+              <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                {createContentError}
+              </div>
+            )}
             {form.slotId && (
               <div className="text-[11px] px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800">
                 Linked Content Plan slot — topic preserved verbatim into draft and export.
