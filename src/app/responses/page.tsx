@@ -97,6 +97,14 @@ export default function ResponsesPage() {
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
     if (!activeBrand || submittingRef.current) return;
+    const missing: string[] = [];
+    if (!form.authorName.trim()) missing.push("Author Name");
+    if (!form.messageText.trim()) missing.push("Message Text");
+    if (missing.length > 0) {
+      setBanner("");
+      setError(`Required field(s) missing: ${missing.join(", ")}.`);
+      return;
+    }
     submittingRef.current = true;
     setSubmitting(true);
     setError("");
@@ -445,6 +453,7 @@ export default function ResponsesPage() {
       {addOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
+            noValidate
             onSubmit={handleAdd}
             className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden"
           >

@@ -164,6 +164,11 @@ export default function StrategyPage() {
   async function handleGenerateAi(e: React.FormEvent) {
     e.preventDefault();
     if (!activeBrand || generatingRef.current) return;
+    if (!aiObjective.trim()) {
+      setBanner("");
+      setError("Primary Marketing Objective is required before generating a strategy.");
+      return;
+    }
     generatingRef.current = true;
     const brandIdAtLaunch = activeBrand.id;
     const targetStrategyId = activeStrategy && createNewVersionOnSelected ? activeStrategy.id : null;
@@ -983,6 +988,7 @@ export default function StrategyPage() {
       {aiModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
+            noValidate
             onSubmit={handleGenerateAi}
             className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden"
           >
@@ -1046,6 +1052,7 @@ export default function StrategyPage() {
       {feedbackOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
+            noValidate
             onSubmit={submitFeedback}
             className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden"
           >

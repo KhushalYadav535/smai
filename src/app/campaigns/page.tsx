@@ -158,6 +158,16 @@ export default function CampaignsPage() {
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     if (!activeBrand || creatingRef.current) return;
+    if (!form.objective.trim()) {
+      setBanner("");
+      setError("Campaign Objective is required before creating a campaign.");
+      return;
+    }
+    if (!Array.isArray(form.channels) || form.channels.length === 0) {
+      setBanner("");
+      setError("Select at least one target channel before creating a campaign.");
+      return;
+    }
     creatingRef.current = true;
     const brandIdAtLaunch = activeBrand.id;
     const prevCount = campaigns.length;
@@ -899,6 +909,7 @@ export default function CampaignsPage() {
       {createOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
+            noValidate
             onSubmit={handleCreate}
             className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden"
           >

@@ -128,13 +128,23 @@ export default function ActivitiesPage() {
   const [auditMeta, setAuditMeta] = useState<{
     scope: string;
     limit: number;
+    offset?: number;
     returnedCount: number;
     totalInScope: number;
+    hasMore?: boolean;
     activeBrandCount: number | null;
     workspaceCount: number | null;
   } | null>(null);
   const [filter, setFilter] = useState("ALL");
   const [activities, setActivities] = useState<ActivityWorkflow[]>([]);
+  const [activitiesMeta, setActivitiesMeta] = useState<{ total: number; limit: number; offset: number; hasMore: boolean }>({
+    total: 0,
+    limit: 50,
+    offset: 0,
+    hasMore: false,
+  });
+  const [loadingMoreActivities, setLoadingMoreActivities] = useState(false);
+  const [loadingMoreAudit, setLoadingMoreAudit] = useState(false);
   const [standaloneEvents, setStandaloneEvents] = useState<Array<{ id: string; title: string; detail?: string; createdAt: string }>>([]);
   const [channelSelectionByWf, setChannelSelectionByWf] = useState<Record<string, string[]>>({});
   const [runningScheduler, setRunningScheduler] = useState(false);
@@ -158,6 +168,7 @@ export default function ActivitiesPage() {
   const [deciding, setDeciding] = useState(false);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
+  const withdrawingRef = useRef<Record<string, boolean>>({});
   const [removingProposalIds, setRemovingProposalIds] = useState<Record<string, boolean>>({});
   const removingProposalRef = useRef<Record<string, boolean>>({});
   const loadSeqRef = useRef(0);
@@ -227,7 +238,19 @@ export default function ActivitiesPage() {
       setAuditLogs(auditRes.auditLogs || []);
       if (auditRes.meta) setAuditMeta(auditRes.meta);
     } catch {
-      // Retain cleared/error state cleanly without painting stale scope snapshots
+      // Z195: Always clear auditLoading cleanly and avoid leaving "(…)" stuck on scope chips.
+      if (seq === auditSeqRef.current) {
+        setAuditMeta({
+          scope: targetScope,
+          limit: targetLimit,
+          offset: 0,
+          returnedCount: 0,
+          totalInScope: 0,
+          hasMore: false,
+          activeBrandCount: 0,
+          workspaceCount: 0,
+        });
+      }
     } finally {
       if (seq === auditSeqRef.current) setAuditLoading(false);
     }
@@ -257,7 +280,11 @@ export default function ActivitiesPage() {
           ? `/audit-logs?scope=tenant&brandId=${brandId}&limit=${auditLimitRef.current}`
           : `/audit-logs?brandId=${brandId}&limit=${auditLimitRef.current}`;
       const [actRes, appRes, skillRes, propRes, agentRes, auditRes] = await Promise.all([
-        apiRequest<{ activities: ActivityWorkflow[]; activityEvents?: any[] }>(`/activities?brandId=${brandId}`),
+        apiRequest<{
+          activities: ActivityWorkflow[];
+          activityEvents?: any[];
+          meta?: { total: number; limit: number; offset: number; hasMore: boolean };
+        }>(`/activities?brandId=${brandId}&limit=50&offset=0`),
         apiRequest<{ approvals: ApprovalItem[] }>(`/approvals?brandId=${brandId}`),
         apiRequest<{ skills: SkillItem[] }>(`/skills?brandId=${brandId}`),
         apiRequest<{ proposals: ProposalItem[] }>(`/learning/proposals?brandId=${brandId}`),
@@ -276,7 +303,14 @@ export default function ActivitiesPage() {
       ]);
       if (reqSeq !== loadSeqRef.current) return;
       const nextApprovals = appRes.approvals || [];
-      setActivities(actRes.activities || []);
+      const nextActivities = actRes.activities || [];
+      setActivities(nextActivities);
+      setActivitiesMeta({
+        total: actRes.meta?.total ?? nextActivities.length,
+        limit: actRes.meta?.limit ?? 50,
+        offset: nextActivities.length,
+        hasMore: Boolean(actRes.meta?.hasMore),
+      });
       setStandaloneEvents(actRes.activityEvents || []);
       setApprovals(nextApprovals);
       setBrandPendingApprovals(
@@ -390,23 +424,39 @@ export default function ActivitiesPage() {
   }
 
   async function withdrawApproval(approvalId: string) {
-    if (withdrawingId) return;
+    if (withdrawingRef.current[approvalId]) return;
+    withdrawingRef.current[approvalId] = true;
     setWithdrawingId(approvalId);
     setError("");
+    setBanner("Dismissing pending approval...");
     const brandId = activeBrand?.id || "";
+    const targetApp = approvals.find((a) => a.id === approvalId);
+    // Immediate optimistic flip so the first click visibly responds right away.
+    setApprovals((prev) =>
+      prev.map((a) => (a.id === approvalId ? { ...a, status: "WITHDRAWN" } : a))
+    );
     try {
       await apiRequest(`/approvals/${approvalId}`, { method: "DELETE" });
-      setApprovals((prev) =>
-        prev.map((a) => (a.id === approvalId ? { ...a, status: "WITHDRAWN" } : a))
-      );
       if (brandId) adjustPendingApprovals(brandId, -1);
-      setBanner("Pending approval withdrawn.");
-      loadAll(false, true);
+      setBanner(
+        targetApp?.objectType === "STRATEGY"
+          ? `Dismissed "${targetApp.title}" — strategy reverted to DRAFT for editing or resubmission.`
+          : "Pending approval dismissed."
+      );
+      setWithdrawingId(null);
+      loadAll(false, true).catch(() => {});
       refreshWorkspace().catch(() => {});
     } catch (err: any) {
-      setError(err?.message || "Could not withdraw approval.");
+      if (targetApp) {
+        setApprovals((prev) =>
+          prev.map((a) => (a.id === approvalId ? targetApp : a))
+        );
+      }
+      setBanner("");
+      setError(err?.message || "Could not dismiss approval.");
     } finally {
-      setWithdrawingId(null);
+      delete withdrawingRef.current[approvalId];
+      setWithdrawingId((curr) => (curr === approvalId ? null : curr));
     }
   }
 
@@ -585,13 +635,25 @@ export default function ActivitiesPage() {
       setBatchResults(res.results || []);
       setSelectedApprovalIds([]);
       setBatchComment("");
-      const verb = decision === "APPROVED" ? "Approved" : decision === "WITHDRAWN" ? "Dismissed" : "Rejected";
+      const verbLower = decision === "APPROVED" ? "approved" : decision === "WITHDRAWN" ? "dismissed" : "rejected";
+      const failLabel = decision === "APPROVED" ? "held" : "failed";
+      const failedItems = (res.results || []).filter((r) => r.status === "ERROR");
+      const failSummary = failedItems.length
+        ? `: ${failedItems.map((r) => `"${r.title}" — ${r.error || "blocked"}`).join("; ")}`
+        : "";
       const dispNote =
-        decision === "APPROVED"
-          ? `, ${res.dispatchedCount ?? 0} downstream workflow(s) dispatched${batchAdvanceChain ? "" : " (chain auto-advance off)"}`
+        decision === "APPROVED" && failedItems.length === 0
+          ? ` (${res.dispatchedCount ?? 0} downstream workflow(s) dispatched${batchAdvanceChain ? "" : ", chain auto-advance off"})`
           : "";
       if (bannerSeqRef.current === seq) {
-        setBanner(`Batch ${verb}: ${res.succeededCount} succeeded, ${res.failedCount} failed${dispNote}.`);
+        const msg = `${res.succeededCount} ${verbLower}, ${res.failedCount} ${failLabel}${failSummary}${dispNote}.`;
+        if (failedItems.length > 0 && res.succeededCount === 0) {
+          setBanner("");
+          setError(msg);
+        } else {
+          setError("");
+          setBanner(msg);
+        }
       }
       // Z132: Unlock batch buttons immediately after decision commits; refresh asynchronously.
       loadAll(false, true).catch(() => {});
@@ -1046,6 +1108,42 @@ export default function ActivitiesPage() {
               </div>
             ))
           )}
+          {activitiesMeta.hasMore && (
+            <div className="pt-1 text-center">
+              <button
+                type="button"
+                disabled={loadingMoreActivities || !activeBrand?.id}
+                onClick={async () => {
+                  if (loadingMoreActivities || !activeBrand?.id) return;
+                  setLoadingMoreActivities(true);
+                  try {
+                    const res = await apiRequest<{
+                      activities: ActivityWorkflow[];
+                      meta?: { total: number; limit: number; offset: number; hasMore: boolean };
+                    }>(`/activities?brandId=${activeBrand.id}&limit=50&offset=${activitiesMeta.offset}`);
+                    const next = res.activities || [];
+                    setActivities((prev) => {
+                      const seen = new Set(prev.map((a) => a.id));
+                      return [...prev, ...next.filter((a) => !seen.has(a.id))];
+                    });
+                    setActivitiesMeta({
+                      total: res.meta?.total ?? activitiesMeta.total,
+                      limit: res.meta?.limit ?? 50,
+                      offset: activitiesMeta.offset + next.length,
+                      hasMore: Boolean(res.meta?.hasMore),
+                    });
+                  } finally {
+                    setLoadingMoreActivities(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-indigo-600 disabled:opacity-50 cursor-pointer"
+              >
+                {loadingMoreActivities
+                  ? "Loading more..."
+                  : `Load More Activities (${Math.max(0, activitiesMeta.total - activities.length)} remaining)`}
+              </button>
+            </div>
+          )}
         </div>
       ) : tab === "approvals" ? (
         <div className="space-y-3">
@@ -1223,12 +1321,18 @@ export default function ActivitiesPage() {
                       <XCircle className="h-3.5 w-3.5" /> Reject
                     </button>
                     <button
+                      type="button"
                       onClick={() => withdrawApproval(app.id)}
                       disabled={withdrawingId === app.id}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold disabled:opacity-50 cursor-pointer"
                       title="Withdraw stale or duplicate pending approval"
                     >
-                      <Trash2 className="h-3.5 w-3.5" /> Dismiss
+                      {withdrawingId === app.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}{" "}
+                      {withdrawingId === app.id ? "Dismissing..." : "Dismiss"}
                     </button>
                   </div>
                 )}
@@ -1620,6 +1724,47 @@ export default function ActivitiesPage() {
                 </div>
               </div>
             ))}
+            {auditMeta?.hasMore && (
+              <div className="px-5 py-3 text-center bg-slate-50">
+                <button
+                  type="button"
+                  disabled={loadingMoreAudit || !activeBrand?.id}
+                  onClick={async () => {
+                    if (loadingMoreAudit || !activeBrand?.id) return;
+                    setLoadingMoreAudit(true);
+                    try {
+                      const nextOffset = auditLogs.length;
+                      const url =
+                        auditScope === "tenant"
+                          ? `/audit-logs?scope=tenant&brandId=${activeBrand.id}&limit=${auditLimit}&offset=${nextOffset}`
+                          : `/audit-logs?brandId=${activeBrand.id}&limit=${auditLimit}&offset=${nextOffset}`;
+                      const res = await apiRequest<{
+                        auditLogs: any[];
+                        meta?: any;
+                      }>(url);
+                      const nextRows = res.auditLogs || [];
+                      setAuditLogs((prev) => {
+                        const seen = new Set(prev.map((l) => l.id));
+                        return [...prev, ...nextRows.filter((r) => !seen.has(r.id))];
+                      });
+                      if (res.meta) {
+                        setAuditMeta({
+                          ...res.meta,
+                          returnedCount: auditLogs.length + nextRows.length,
+                        });
+                      }
+                    } finally {
+                      setLoadingMoreAudit(false);
+                    }
+                  }}
+                  className="px-4 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-indigo-600 disabled:opacity-50 cursor-pointer"
+                >
+                  {loadingMoreAudit
+                    ? "Loading more..."
+                    : `Load More Audit Events (${Math.max(0, (auditMeta.totalInScope || 0) - auditLogs.length)} remaining)`}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

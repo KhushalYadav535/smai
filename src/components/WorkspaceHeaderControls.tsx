@@ -332,6 +332,12 @@ export function NotificationsPopover() {
   const [notifScope, setNotifScope] = useState<"brand" | "all">("brand");
   const [notifLoading, setNotifLoading] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notifMeta, setNotifMeta] = useState<{ total: number; hasMore: boolean; offset: number }>({
+    total: 0,
+    hasMore: false,
+    offset: 0,
+  });
+  const [notifLoadingMore, setNotifLoadingMore] = useState(false);
   const [markingRead, setMarkingRead] = useState(false);
   const popRef = useRef<HTMLDivElement | null>(null);
 
@@ -361,11 +367,21 @@ export function NotificationsPopover() {
       notifScope === "all" || !activeBrand?.id
         ? "?scope=all"
         : `?brandId=${encodeURIComponent(activeBrand.id)}`;
-    apiRequest<{ notifications: NotificationItem[]; unreadCount?: number }>(`/notifications${qs}`)
+    apiRequest<{
+      notifications: NotificationItem[];
+      unreadCount?: number;
+      totalCount?: number;
+      meta?: { total: number; hasMore: boolean; offset: number };
+    }>(`/notifications${qs}${qs ? "&" : "?"}limit=25&offset=0`)
       .then((res) => {
         if (!active) return;
         const list = res.notifications || [];
         setNotifications(list);
+        setNotifMeta({
+          total: res.meta?.total ?? res.totalCount ?? list.length,
+          hasMore: Boolean(res.meta?.hasMore),
+          offset: list.length,
+        });
         const serverUnread =
           typeof res.unreadCount === "number"
             ? res.unreadCount
@@ -530,12 +546,12 @@ export function NotificationsPopover() {
                       : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
                   }`}
                 >
-                  All brands ({notifScope === "all" && !notifLoading ? notifications.length : counts.unreadNotificationsAll})
+                  All brands ({notifScope === "all" && !notifLoading ? notifications.filter((n) => !n.isRead).length : counts.unreadNotificationsAll} unread)
                 </button>
               </div>
               {!notifLoading && (
                 <span className="text-[10px] text-slate-500 font-medium">
-                  {notifications.length} shown · {notifications.filter((n) => !n.isRead).length} unread
+                  {notifications.length} of {notifMeta.total || notifications.length} shown
                 </span>
               )}
             </div>
@@ -569,6 +585,43 @@ export function NotificationsPopover() {
                   )}
                 </Link>
               ))
+            )}
+            {!notifLoading && notifMeta.hasMore && (
+              <div className="p-2.5 text-center bg-slate-50">
+                <button
+                  type="button"
+                  disabled={notifLoadingMore}
+                  onClick={async () => {
+                    if (notifLoadingMore) return;
+                    setNotifLoadingMore(true);
+                    const qs =
+                      notifScope === "all" || !activeBrand?.id
+                        ? "?scope=all"
+                        : `?brandId=${encodeURIComponent(activeBrand.id)}`;
+                    try {
+                      const res = await apiRequest<{
+                        notifications: NotificationItem[];
+                        meta?: { total: number; hasMore: boolean; offset: number };
+                      }>(`/notifications${qs}&limit=25&offset=${notifMeta.offset}`);
+                      const nextRows = res.notifications || [];
+                      setNotifications((prev) => {
+                        const existing = new Set(prev.map((p) => p.id));
+                        return [...prev, ...nextRows.filter((r) => !existing.has(r.id))];
+                      });
+                      setNotifMeta({
+                        total: res.meta?.total ?? notifMeta.total,
+                        hasMore: Boolean(res.meta?.hasMore),
+                        offset: notifMeta.offset + nextRows.length,
+                      });
+                    } finally {
+                      setNotifLoadingMore(false);
+                    }
+                  }}
+                  className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 disabled:opacity-50 cursor-pointer"
+                >
+                  {notifLoadingMore ? "Loading..." : `Load more (${notifMeta.total - notifications.length} left)`}
+                </button>
+              </div>
             )}
           </div>
         </div>

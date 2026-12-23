@@ -163,6 +163,8 @@ export default function PerformancePage() {
     customFreq: "2.2",
   });
   const [simulating, setSimulating] = useState(false);
+  const [importError, setImportError] = useState("");
+  const loadSeqRef = useRef(0);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
   const [confirmState, setConfirmState] = useState<{
@@ -176,6 +178,7 @@ export default function PerformancePage() {
 
   const loadData = useCallback(async (silent = false) => {
     if (!activeBrand?.id) return;
+    const seq = ++loadSeqRef.current;
     if (!silent) setLoading(true);
     try {
       const [perfRes, simRes, campRes] = await Promise.all([
@@ -189,15 +192,16 @@ export default function PerformancePage() {
           `/brands/${activeBrand.id}/campaigns`
         ),
       ]);
+      if (seq !== loadSeqRef.current) return;
       setMetrics(perfRes.metrics || []);
       setInsights(perfRes.insights || []);
       setSimulations(simRes.simulations || []);
       setCampaigns(campRes.campaigns || []);
       setLoadedBrandId(activeBrand.id);
     } catch (err: any) {
-      setError(err?.message || "Failed to load performance data.");
+      if (seq === loadSeqRef.current) setError(err?.message || "Failed to load performance data.");
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [activeBrand?.id]);
 
@@ -215,47 +219,76 @@ export default function PerformancePage() {
   async function handleImportMetrics(e: React.FormEvent) {
     e.preventDefault();
     if (!activeBrand || importingMetricsRef.current) return;
-    importingMetricsRef.current = true;
-    setImportingMetrics(true);
+    // Z197: Explicit in-app validation inside the modal (never native browser popups only)
+    setImportError("");
     setError("");
     setBanner("");
+    if (csvMode && !csvText.trim()) {
+      setImportError("Paste CSV rows or choose a .csv file before importing.");
+      return;
+    }
+    if (!csvMode && !manualRow.label.trim()) {
+      setImportError("Campaign / Post Label is required.");
+      return;
+    }
+    importingMetricsRef.current = true;
+    setImportingMetrics(true);
     const effectiveStart = (csvMode ? importPeriodStart : manualRow.periodStart).trim() || null;
     const effectiveEnd = (csvMode ? importPeriodEnd : manualRow.periodEnd).trim() || null;
     try {
-      await apiRequest("/performance/imports", {
-        method: "POST",
-        body: {
-          brandId: activeBrand.id,
-          sourceType: csvMode ? "CSV" : "MANUAL",
-          filename: csvMode && csvFilename ? csvFilename : undefined,
-          periodStart: effectiveStart,
-          periodEnd: effectiveEnd,
-          ...(csvMode
-            ? { csvText }
-            : {
-                rows: [
-                  {
-                    ...manualRow,
-                    impressions: manualRow.impressions === "" ? 0 : Number(manualRow.impressions),
-                    reach: manualRow.reach === "" ? 0 : Number(manualRow.reach),
-                    engagements: manualRow.engagements === "" ? 0 : Number(manualRow.engagements),
-                    clicks: manualRow.clicks === "" ? 0 : Number(manualRow.clicks),
-                    leads: manualRow.leads === "" ? 0 : Number(manualRow.leads),
-                    spend: manualRow.spend === "" ? 0 : Number(manualRow.spend),
-                    periodStart: effectiveStart || undefined,
-                    periodEnd: effectiveEnd || undefined,
-                    campaignId: manualRow.campaignId || undefined,
-                  },
-                ],
-              }),
-        },
-      });
+      const imported = await apiRequest<{ import?: any; metrics?: MetricRow[]; deduplicated?: boolean }>(
+        "/performance/imports",
+        {
+          method: "POST",
+          body: {
+            brandId: activeBrand.id,
+            sourceType: csvMode ? "CSV" : "MANUAL",
+            filename: csvMode && csvFilename ? csvFilename : undefined,
+            periodStart: effectiveStart,
+            periodEnd: effectiveEnd,
+            ...(csvMode
+              ? { csvText }
+              : {
+                  rows: [
+                    {
+                      ...manualRow,
+                      label: manualRow.label.trim(),
+                      impressions: manualRow.impressions === "" ? 0 : Number(manualRow.impressions),
+                      reach: manualRow.reach === "" ? 0 : Number(manualRow.reach),
+                      engagements: manualRow.engagements === "" ? 0 : Number(manualRow.engagements),
+                      clicks: manualRow.clicks === "" ? 0 : Number(manualRow.clicks),
+                      leads: manualRow.leads === "" ? 0 : Number(manualRow.leads),
+                      spend: manualRow.spend === "" ? 0 : Number(manualRow.spend),
+                      periodStart: effectiveStart || undefined,
+                      periodEnd: effectiveEnd || undefined,
+                      campaignId: manualRow.campaignId || undefined,
+                    },
+                  ],
+                }),
+          },
+        }
+      );
+      // Z205: Update metrics list & tab counts immediately from the API response before background refresh.
+      if (Array.isArray(imported?.metrics) && imported.metrics.length > 0) {
+        const addedIds = new Set(imported.metrics.map((m) => m.id));
+        loadSeqRef.current += 1;
+        setMetrics((prev) => [...imported.metrics!, ...prev.filter((m) => !addedIds.has(m.id))]);
+      }
       setImportOpen(false);
+      setImportError("");
       resetImportForm();
-      setBanner("Performance metrics imported and derived ratios computed where supported.");
-      await loadData(true);
+      setBanner(
+        imported?.deduplicated
+          ? "Identical import already recorded — reused existing metric rows."
+          : `Imported ${imported?.metrics?.length || 1} performance metric row(s) and updated derived ratios.`
+      );
+      loadData(true).catch(() => {});
     } catch (err: any) {
-      setError(err?.message || "Failed to import metrics.");
+      const details = Array.isArray(err?.details) && err.details.length > 0
+        ? err.details.join(" • ")
+        : "";
+      const msg = details || err?.message || "Failed to import metrics.";
+      setImportError(msg);
     } finally {
       importingMetricsRef.current = false;
       setImportingMetrics(false);
@@ -952,6 +985,7 @@ export default function PerformancePage() {
       {importOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
+            noValidate
             onSubmit={handleImportMetrics}
             className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden"
           >
@@ -959,13 +993,21 @@ export default function PerformancePage() {
               <h3 className="text-lg font-bold text-slate-900">Import Performance Metrics</h3>
               <button
                 type="button"
-                onClick={() => setCsvMode(!csvMode)}
+                onClick={() => {
+                  setImportError("");
+                  setCsvMode(!csvMode);
+                }}
                 className="text-xs font-semibold text-indigo-600 hover:underline cursor-pointer"
               >
                 Switch to {csvMode ? "Manual Row Entry" : "CSV Paste"}
               </button>
             </div>
             <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-4">
+            {importError && (
+              <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                {importError}
+              </div>
+            )}
 
             {csvMode ? (
               <div className="space-y-3">

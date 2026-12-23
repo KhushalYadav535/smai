@@ -339,6 +339,14 @@ export default function BrandsPage() {
   async function saveFact(e: React.FormEvent) {
     e.preventDefault();
     if (!activeBrand || !activeBusiness || savingFactRef.current) return;
+    const missing: string[] = [];
+    if (!factForm.title.trim()) missing.push("Title");
+    if (!factForm.value.trim()) missing.push("Value / Fact Content");
+    if (missing.length > 0) {
+      setBanner("");
+      setError(`Required Brain Fact field(s) missing: ${missing.join(", ")}.`);
+      return;
+    }
     savingFactRef.current = true;
     setSavingFact(true);
     setError("");
@@ -495,7 +503,20 @@ export default function BrandsPage() {
 
   async function handleUrlIngest(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeBrand || !activeBusiness || !urlInput || ingestingUrlRef.current) return;
+    if (!activeBrand || !activeBusiness || ingestingUrlRef.current) return;
+    const trimmedUrl = urlInput.trim();
+    if (!trimmedUrl) {
+      setBanner("");
+      setDocUploadNotice(null);
+      setError("Reference URL is required before ingesting.");
+      return;
+    }
+    if (!/^https?:\/\/\S+$/i.test(trimmedUrl)) {
+      setBanner("");
+      setDocUploadNotice(null);
+      setError("Enter a valid Reference URL starting with https:// or http://.");
+      return;
+    }
     ingestingUrlRef.current = true;
     setIngestingUrl(true);
     setError("");
@@ -1199,8 +1220,17 @@ export default function BrandsPage() {
   async function createBrand(e: React.FormEvent) {
     e.preventDefault();
     if (creatingBrandRef.current) return;
+    if (!brandForm.name.trim()) {
+      setBanner("");
+      setError("Brand Name is required before creating a brand.");
+      return;
+    }
     const targetBusinessId = newBrandBusinessId || activeBusiness?.id || businesses[0]?.id;
-    if (!targetBusinessId) return;
+    if (!targetBusinessId) {
+      setBanner("");
+      setError("Select a parent Business before creating a brand.");
+      return;
+    }
     creatingBrandRef.current = true;
     setCreatingBrand(true);
     setError("");
@@ -1495,11 +1525,31 @@ export default function BrandsPage() {
                   </div>
                 ))}
               </div>
-              {readiness.nextQuestions?.length > 0 && (
-                <div className="text-xs text-amber-800 bg-amber-50/70 border border-amber-200 rounded-xl p-3">
-                  <strong>Next to unlock stages:</strong> {readiness.nextQuestions[0]}
-                </div>
-              )}
+              {(() => {
+                // Z185: Single source of truth for Brand Brain readiness gaps — count strictly matches listed items.
+                const missingGateItems = Object.entries(readiness.gates || {}).flatMap(
+                  ([gateKey, g]: [string, any]) =>
+                    Array.isArray(g?.missing)
+                      ? g.missing.map((m: any) => ({ gateKey, label: m.label || m.key, question: m.question || m.label }))
+                      : []
+                );
+                if (missingGateItems.length === 0) return null;
+                return (
+                  <div className="text-xs text-amber-900 bg-amber-50/70 border border-amber-200 rounded-xl p-3 space-y-1.5">
+                    <div className="font-semibold">
+                      Missing Brain Inputs ({missingGateItems.length}):
+                    </div>
+                    <ul className="list-disc list-inside space-y-0.5 text-amber-800">
+                      {missingGateItems.map((m, idx) => (
+                        <li key={`${m.gateKey}-${idx}`}>
+                          <span className="uppercase text-[10px] font-bold mr-1">[{m.gateKey}]</span>
+                          {m.question}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -1694,6 +1744,7 @@ export default function BrandsPage() {
             </div>
 
             <form
+              noValidate
               onSubmit={handleUrlIngest}
               className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3"
             >
@@ -2475,7 +2526,7 @@ export default function BrandsPage() {
       {/* Add Fact Modal */}
       {factOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={saveFact} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
+          <form onSubmit={saveFact} noValidate className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-base font-bold text-slate-900">Add Confirmed Brain Fact</h3>
             </div>
@@ -2626,7 +2677,7 @@ export default function BrandsPage() {
       {/* New Brand Modal */}
       {newBrandOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={createBrand} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
+          <form onSubmit={createBrand} noValidate className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-base font-bold text-slate-900">
                 Create Brand
@@ -2778,7 +2829,7 @@ export default function BrandsPage() {
       {/* Edit Business Modal */}
       {editBizTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={saveBusinessEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
+          <form onSubmit={saveBusinessEdit} noValidate className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-base font-bold text-slate-900">Edit Business</h3>
             </div>
@@ -2813,7 +2864,7 @@ export default function BrandsPage() {
       {/* Edit Brand Modal */}
       {editBrandTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <form onSubmit={saveBrandEdit} className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
+          <form onSubmit={saveBrandEdit} noValidate className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
               <h3 className="text-base font-bold text-slate-900">Edit Brand</h3>
             </div>
@@ -2848,14 +2899,18 @@ export default function BrandsPage() {
       {/* Restrict Brand Access Confirmation Modal */}
       {restrictConfirmMember && activeBrand && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 shadow-xl space-y-4">
-            <h3 className="text-base font-bold text-slate-900">Restrict Brand Access?</h3>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Assigning <strong>{restrictConfirmMember.label}</strong> as the first scoped member on{" "}
-              <strong>{activeBrand.name}</strong> will limit visibility for unassigned non-Admin operators
-              (Workspace Owners and Admins retain full access).
-            </p>
-            <div className="flex justify-end gap-2">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 shrink-0 bg-white">
+              <h3 className="text-base font-bold text-slate-900">Restrict Brand Access?</h3>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Assigning <strong>{restrictConfirmMember.label}</strong> as the first scoped member on{" "}
+                <strong>{activeBrand.name}</strong> will limit visibility for unassigned non-Admin operators
+                (Workspace Owners and Admins retain full access).
+              </p>
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
               <button
                 type="button"
                 onClick={() => setRestrictConfirmMember(null)}

@@ -557,6 +557,16 @@ export default function ContentStudioPage() {
   async function handleCreateContent(e: React.FormEvent) {
     e.preventDefault();
     if (!activeBrand || creatingRef.current) return;
+    const missing: string[] = [];
+    if (!form.topic.trim()) missing.push("Topic / Idea");
+    if (!Array.isArray(form.platforms) || form.platforms.length === 0) missing.push("at least one Platform");
+    if (!form.generateWithAi && !form.coreCopy.trim()) missing.push("Core Copy (manual mode)");
+    if (!form.generateWithAi && form.submitForApproval && !form.cta.trim()) missing.push("Call to Action (CTA)");
+    if (missing.length > 0) {
+      setBanner("");
+      setError(`Required Content field(s) missing: ${missing.join(", ")}.`);
+      return;
+    }
     creatingRef.current = true;
     setCreating(true);
     setError("");
@@ -692,9 +702,13 @@ export default function ContentStudioPage() {
       if (res.contentItem) {
         setItems((prev) => prev.map((i) => (i.id === res.contentItem!.id ? res.contentItem! : i)));
       }
+      // Z208: Immediately sync Creative Assets list & count when attaching/re-attaching without waiting for reload.
+      if (res.asset) {
+        setAssets((prev) => [res.asset!, ...prev.filter((a) => a.id !== res.asset!.id)]);
+      }
       setAssetPickerOpen(false);
       setBanner(`Attached "${res.asset?.originalFilename || "asset"}" to "${activeItem.topic}".`);
-      await loadContent(true);
+      loadContent(true).catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Could not attach asset.");
     } finally {
@@ -990,12 +1004,26 @@ export default function ContentStudioPage() {
           subtext: activeVersion?.cta || activeBrand.positioning || "",
         },
       });
+      // Z208: Update Creative Assets list & attached item immediately so Creative Assets (N) updates without reload.
+      if (res?.asset) {
+        setAssets((prev) => [res.asset!, ...prev.filter((a) => a.id !== res.asset!.id)]);
+        setItems((prev) =>
+          prev.map((it) =>
+            it.id === activeItem.id
+              ? {
+                  ...it,
+                  assets: [res.asset!, ...(it.assets || []).filter((a) => a.id !== res.asset!.id)],
+                }
+              : it
+          )
+        );
+      }
       setBanner(
         res?.deduplicated
           ? `Identical visual card already exists for "${activeItem.topic}" — reused existing asset.`
           : `Generated and attached a new AI visual concept card to "${activeItem.topic}".`
       );
-      await loadContent(true);
+      loadContent(true).catch(() => {});
     } catch (err: any) {
       setError(err?.message || "Visual concept generation failed.");
     } finally {
@@ -1084,14 +1112,45 @@ export default function ContentStudioPage() {
     }
   }
 
-  async function openExportPackage(versionNum?: number | null) {
+  const [exportHoldState, setExportHoldState] = useState<{
+    versionNum: number | null;
+    message: string;
+    warnings: string[];
+    acknowledged: boolean;
+    busy: boolean;
+  } | null>(null);
+
+  async function openExportPackage(versionNum?: number | null, acknowledge = false) {
     if (!activeItem) return;
+    setError("");
+    setBanner("");
     try {
-      const qs = versionNum ? `?version=${versionNum}` : "";
+      const params = new URLSearchParams();
+      if (versionNum) params.set("version", String(versionNum));
+      if (acknowledge) params.set("acknowledgeVisualWarnings", "true");
+      const qs = params.toString() ? `?${params.toString()}` : "";
       const res = await apiRequest<{ exportPackage: any }>(`/content/${activeItem.id}/export${qs}`);
+      setExportHoldState(null);
       setExportPreview(res.exportPackage);
     } catch (err: any) {
-      setError(err?.message || "Export failed.");
+      const msg = String(err?.message || "Export failed.");
+      // Z207: When export is held by AI visual QA warnings, open an explicit in-app acknowledgement dialog (never leak API param names).
+      if (/visual qa warning/i.test(msg)) {
+        const warns = Array.isArray(err?.details)
+          ? err.details.map((w: any) => String(w))
+          : activeAssetQaWarnings.length > 0
+          ? activeAssetQaWarnings
+          : [msg];
+        setExportHoldState({
+          versionNum: versionNum ?? null,
+          message: msg,
+          warnings: warns,
+          acknowledged: false,
+          busy: false,
+        });
+      } else {
+        setError(msg);
+      }
     }
   }
 
@@ -2040,6 +2099,7 @@ export default function ContentStudioPage() {
       {createOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/35 flex items-center justify-center p-4">
           <form
+            noValidate
             onSubmit={handleCreateContent}
             className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden"
           >
@@ -2208,6 +2268,85 @@ export default function ContentStudioPage() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Export Visual QA Hold & Acknowledgement Modal (Z207) */}
+      {exportHoldState && activeItem && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"
+          onClick={() => !exportHoldState.busy && setExportHoldState(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="bg-white rounded-2xl border border-amber-300 max-w-lg w-full max-h-[90dvh] flex flex-col shadow-xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-amber-200 bg-amber-50 flex items-center justify-between gap-2 shrink-0">
+              <h3 className="text-base font-bold text-amber-900">Export Held — Visual QA Warning</h3>
+              <button
+                type="button"
+                aria-label="Close export hold dialog"
+                onClick={() => setExportHoldState(null)}
+                disabled={exportHoldState.busy}
+                className="p-1.5 rounded-lg text-amber-700 hover:bg-amber-100 cursor-pointer disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="px-6 py-4 flex-1 min-h-0 overflow-y-auto space-y-3 text-xs text-slate-700">
+              <p className="font-medium text-amber-900">
+                Export for <strong>{activeItem.topic}</strong> is held because an attached AI visual triggered grounding QA warning(s):
+              </p>
+              <ul className="list-disc list-inside space-y-1 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
+                {exportHoldState.warnings.map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+              <p className="text-slate-600">
+                You can replace the flagged asset in Content Studio, or explicitly acknowledge the warning(s) below to proceed with manual export.
+              </p>
+              <label className="flex items-start gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={exportHoldState.acknowledged}
+                  onChange={(e) =>
+                    setExportHoldState((curr) =>
+                      curr ? { ...curr, acknowledged: e.target.checked } : curr
+                    )
+                  }
+                  className="mt-0.5 rounded border-amber-300 text-amber-600"
+                />
+                <span className="font-semibold text-slate-800">
+                  Acknowledge AI visual QA warning(s)
+                </span>
+              </label>
+            </div>
+            <div className="px-6 py-3.5 border-t border-slate-200 flex justify-end gap-2 shrink-0 bg-white">
+              <button
+                type="button"
+                onClick={() => setExportHoldState(null)}
+                disabled={exportHoldState.busy}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!exportHoldState.acknowledged || exportHoldState.busy}
+                onClick={async () => {
+                  const ver = exportHoldState.versionNum;
+                  setExportHoldState((curr) => (curr ? { ...curr, busy: true } : curr));
+                  await openExportPackage(ver, true);
+                  setExportHoldState((curr) => (curr ? { ...curr, busy: false } : curr));
+                }}
+                className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                {exportHoldState.busy ? "Exporting..." : "Export with Acknowledgement"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
